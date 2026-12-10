@@ -83,7 +83,7 @@ src/store.js          Forge KVS storage for tripwire records
 src/resolver.js       UI actions: list, arm, dismiss, disarm
 src/mcp.js            Rovo MCP tools: arm, list, check
 src/frontend/         UI Kit issue panel and global page
-test/                 Unit tests (node --test test/detect.test.mjs)
+test/                 Unit and flow tests with in-memory Forge fakes (npm test)
 docs/                 Motion intro for the demo video
 ```
 
@@ -93,7 +93,7 @@ Requirements: Node.js 24 and the [Forge CLI](https://developer.atlassian.com/pla
 
 ```sh
 npm install
-node --test test/detect.test.mjs
+npm test
 forge lint
 forge deploy --non-interactive -e development
 forge install --non-interactive --site <your-site>.atlassian.net --product jira --environment development

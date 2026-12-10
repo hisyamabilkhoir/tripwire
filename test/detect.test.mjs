@@ -1,4 +1,4 @@
-// Run with: node --test test/
+// Run with: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectPromises, toPlainText, cleanLlmPromises } from '../src/detect.js';
