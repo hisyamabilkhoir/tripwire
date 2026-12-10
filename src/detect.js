@@ -3,8 +3,8 @@
 //   "Remove this workaround once PAY-12 is released."
 // A promise = a sentence that names another Jira issue AND a condition word
 // AND a "finished" word. The watched issue becomes the tripwire's condition.
-//
 // Used as the fallback when Forge LLM extraction (extract.js) fails.
+import { normVersion, isIsoDate } from './condition.js';
 
 export const ISSUE_KEY = /\b([A-Z][A-Z0-9]+-\d+)\b/g;
 const CONDITION = /\b(kalau|kalo|jika|bila|setelah|sesudah|begitu|sampai|nunggu|menunggu|once|when|after|if|until)\b/i;
@@ -44,14 +44,28 @@ export function detectPromises(text, selfKey) {
 }
 
 /**
- * Keeps only well-formed LLM results whose watchKey and quote really occur in the
- * comment, so injected or hallucinated text cannot become the stored promise.
+ * Keeps only well-formed LLM results that are grounded in the comment: the quote is
+ * verbatim, an issue key or version name really occurs in it, and a date is a real
+ * date from today up to 5 years ahead. Injected or hallucinated values are dropped.
  */
-export function cleanLlmPromises(raw, text, selfKey) {
+export function cleanLlmPromises(raw, text, selfKey, today) {
   const keysInText = new Set([...text.matchAll(ISSUE_KEY)].map((m) => m[1]));
-  return (raw ?? [])
-    .filter((p) => p && keysInText.has(p.watchKey) && p.watchKey !== selfKey && p.task?.trim()
-      && p.quote?.trim() && text.includes(p.quote.trim()))
+  const lower = text.toLowerCase();
+  const maxDate = `${Number(today.slice(0, 4)) + 5}${today.slice(4)}`;
+  const out = [];
+  for (const p of raw ?? []) {
+    if (!p?.task?.trim() || !p.quote?.trim() || !text.includes(p.quote.trim())) continue;
+    let cond;
+    if (p.conditionType === 'version') {
+      if (p.version?.trim() && lower.includes(normVersion(p.version))) cond = { watchVersion: p.version.trim().slice(0, 50) };
+    } else if (p.conditionType === 'date') {
+      if (isIsoDate(p.date) && p.date >= today && p.date <= maxDate) cond = { watchDate: p.date };
+    } else if (keysInText.has(p.watchKey) && p.watchKey !== selfKey) {
+      cond = { watchKey: p.watchKey };
+    }
+    if (!cond) continue;
     // The task becomes a ticket summary: plain single-line text only.
-    .map((p) => ({ watchKey: p.watchKey, task: p.task.replace(/\s+/g, ' ').trim().slice(0, 200), sentence: p.quote.trim().slice(0, 500) }));
+    out.push({ ...cond, task: p.task.replace(/\s+/g, ' ').trim().slice(0, 200), sentence: p.quote.trim().slice(0, 500) });
+  }
+  return out;
 }

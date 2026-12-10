@@ -1,7 +1,7 @@
 // Backend for both UI modules (issue panel + global page).
 import Resolver from '@forge/resolver';
 import { getTripwire, saveTripwire, listTripwires } from './store';
-import { isDone, userCanSee, userHas, filterVisible } from './jira';
+import { isMet, userCanSee, userHas, filterVisible } from './jira';
 import { ARM_PERMISSIONS } from './mcp';
 import { fire } from './triggers';
 
@@ -32,11 +32,11 @@ resolver.define('arm', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
   if (tw.state !== 'DETECTED') return tw;
   // Arming reveals when the watched issue completes, so the user must be able to see it.
-  if (!(await userCanSee(tw.watchKey))) throw new Error(`You cannot view ${tw.watchKey}`);
+  if (tw.watchKey && !(await userCanSee(tw.watchKey))) throw new Error(`You cannot view ${tw.watchKey}`);
   if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
   const armed = { ...tw, state: 'ARMED', armedAt: Date.now(), armedBy: context.accountId };
   await saveTripwire(armed);
-  if (await isDone(armed.watchKey)) await fire(armed);
+  if (await isMet(armed)) await fire(armed);
   return getTripwire(tw.id);
 });
 

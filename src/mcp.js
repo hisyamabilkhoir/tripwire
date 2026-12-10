@@ -1,7 +1,8 @@
 // Rovo MCP tools (see "action" + "rovo:mcp" in manifest.yml).
 // Each handler gets (payload, context). Inputs come from an LLM, so every
 // issue key is checked against the calling user's own Jira permissions.
-import { isDone, userCanSee, userHas, addComment, filterVisible } from './jira';
+import { isDone, isMet, userCanSee, userHas, addComment, filterVisible } from './jira';
+import { conditionText, isIsoDate, todayUtc } from './condition';
 import { listTripwires, saveTripwire, getTripwire } from './store';
 import { fire } from './triggers';
 
@@ -19,32 +20,50 @@ async function checkKey(name, key) {
 
 /** Compact view of a tripwire for agents. */
 const brief = (tw) => ({
-  id: tw.id, state: tw.state, writtenOn: tw.sourceKey, firesWhenDone: tw.watchKey,
+  id: tw.id, state: tw.state, writtenOn: tw.sourceKey, firesWhen: conditionText(tw),
   promise: tw.quote, followUp: tw.firedIssueKey ?? null,
 });
 
+/** Turns the arm inputs into exactly one condition, or an error string. */
+async function parseCondition({ issueKey, watchKey, version, date }) {
+  const given = [watchKey, version, date].filter((v) => v?.trim?.());
+  if (given.length !== 1) return { error: 'Give exactly one of watchKey, version or date.' };
+  if (watchKey) {
+    const err = await checkKey('watchKey', watchKey);
+    if (err) return { error: err };
+    if (watchKey === issueKey) return { error: 'issueKey and watchKey must differ.' };
+    return { cond: { watchKey } };
+  }
+  if (version) return { cond: { watchVersion: version.trim().slice(0, 50) } };
+  if (!isIsoDate(date)) return { error: `date must be YYYY-MM-DD, got "${date}".` };
+  if (date < todayUtc()) return { error: 'date is in the past.' };
+  return { cond: { watchDate: date } };
+}
+
 /** tripwire-arm: an agent records a temporary hack and the issue that ends it. */
 export async function mcpArm(payload, context) {
-  const { issueKey, watchKey, task } = payload;
-  const err = (await checkKey('issueKey', issueKey)) ?? (await checkKey('watchKey', watchKey));
+  const { issueKey, task } = payload;
+  const err = await checkKey('issueKey', issueKey);
   if (err) return { ok: false, error: err };
-  if (issueKey === watchKey) return { ok: false, error: 'issueKey and watchKey must differ.' };
+  const { cond, error } = await parseCondition(payload);
+  if (error) return { ok: false, error };
   if (!(await userHas(issueKey, ARM_PERMISSIONS))) {
     return { ok: false, error: `You need permission to comment and create issues in ${issueKey}'s project.` };
   }
-  if (!task?.trim()) return { ok: false, error: 'task must describe what to do when watchKey is done.' };
+  if (!task?.trim()) return { ok: false, error: 'task must describe what to do once the condition is met.' };
 
   const id = `${issueKey}-mcp-${Date.now()}`;
   const tw = {
     id, state: 'ARMED', sourceKey: issueKey, commentId: null,
-    quote: `${task.trim()} (once ${watchKey} is done)`, watchKey,
+    task: task.trim().slice(0, 200), ...cond,
     ownerAccountId: accountIdOf(context), createdAt: Date.now(),
     armedAt: Date.now(), armedBy: accountIdOf(context), via: 'mcp',
   };
+  tw.quote = `${tw.task} (once ${conditionText(tw)})`;
   await saveTripwire(tw);
   // Leave a trace in Jira so the hack is visible to humans, not just the agent.
   await addComment(issueKey, `Tripwire armed by an AI agent: "${tw.quote}"`);
-  if (await isDone(watchKey)) {
+  if (await isMet(tw)) {
     await fire(tw);
     return { ok: true, firedImmediately: true, tripwire: brief(await getTripwire(id)) };
   }
@@ -65,8 +84,8 @@ export async function mcpList(payload) {
 export async function mcpCheck(payload) {
   const err = await checkKey('issueKey', payload.issueKey);
   if (err) return { ok: false, error: err };
-  const watching = (await mcpList({ issueKey: payload.issueKey, state: 'ARMED' })).tripwires
-    .filter((tw) => tw.firesWhenDone === payload.issueKey);
+  const armed = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchKey === payload.issueKey);
+  const watching = (await filterVisible(armed, [payload.issueKey])).map(brief);
   return {
     ok: true, issueKey: payload.issueKey, isDone: await isDone(payload.issueKey),
     armedTripwiresWatchingIt: watching,

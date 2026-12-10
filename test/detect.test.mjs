@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectPromises, toPlainText, cleanLlmPromises } from '../src/detect.js';
+import { conditionText, sameVersion, isIsoDate } from '../src/condition.js';
 
 test('Indonesian promise with issue key', () => {
   const r = detectPromises('Sementara pakai feature flag dulu ya. Nanti hapus kalau PAY-12 sudah done.', 'PAY-7');
@@ -25,13 +26,35 @@ test('ADF body to text', () => {
 test('LLM output is cleaned against the comment text', () => {
   const text = 'Flag ini cuma sampai PAY-12 beres ya, nanti dicopot.';
   const raw = [
-    { watchKey: 'PAY-12', task: 'Copot flag', quote: 'Flag ini cuma sampai PAY-12 beres ya' },
-    { watchKey: 'PAY-99', task: 'hallucinated key', quote: 'x' },
-    { watchKey: 'PAY-7', task: 'self reference', quote: 'y' },
-    { watchKey: 'PAY-12', task: '  ', quote: 'empty task' },
-    { watchKey: 'PAY-12', task: 'Injected', quote: 'not in the comment' },
+    { conditionType: 'issue', watchKey: 'PAY-12', task: 'Copot flag', quote: 'Flag ini cuma sampai PAY-12 beres ya' },
+    { conditionType: 'issue', watchKey: 'PAY-99', task: 'hallucinated key', quote: 'Flag ini' },
+    { conditionType: 'issue', watchKey: 'PAY-7', task: 'self reference', quote: 'Flag ini' },
+    { conditionType: 'issue', watchKey: 'PAY-12', task: '  ', quote: 'Flag ini' },
+    { conditionType: 'issue', watchKey: 'PAY-12', task: 'Injected', quote: 'not in the comment' },
   ];
-  assert.deepEqual(cleanLlmPromises(raw, text, 'PAY-7'), [
+  assert.deepEqual(cleanLlmPromises(raw, text, 'PAY-7', '2026-12-10'), [
     { watchKey: 'PAY-12', task: 'Copot flag', sentence: 'Flag ini cuma sampai PAY-12 beres ya' },
   ]);
+});
+
+test('LLM version and date conditions are grounded', () => {
+  const text = 'Hapus shim ini setelah v2.4 rilis. Matikan banner sampai 15 Januari.';
+  const today = '2026-12-10';
+  const raw = [
+    { conditionType: 'version', version: '2.4', task: 'Hapus shim', quote: 'Hapus shim ini setelah v2.4 rilis.' },
+    { conditionType: 'version', version: '9.9', task: 'Not in text', quote: 'Hapus shim ini' },
+    { conditionType: 'date', date: '2027-01-15', task: 'Matikan banner', quote: 'Matikan banner sampai 15 Januari.' },
+    { conditionType: 'date', date: '2026-01-15', task: 'Past date', quote: 'Matikan banner' },
+    { conditionType: 'date', date: '2027-02-30', task: 'Bad date', quote: 'Matikan banner' },
+  ];
+  assert.deepEqual(cleanLlmPromises(raw, text, 'PAY-7', today).map((p) => p.watchVersion ?? p.watchDate), ['2.4', '2027-01-15']);
+});
+
+test('condition helpers', () => {
+  assert.equal(conditionText({ watchKey: 'PAY-12' }), 'PAY-12 is done');
+  assert.equal(conditionText({ watchVersion: '2.4' }), 'version 2.4 is released');
+  assert.equal(conditionText({ watchDate: '2027-01-15' }), '2027-01-15 arrives');
+  assert.ok(sameVersion('v2.4', '2.4 '));
+  assert.ok(!sameVersion('2.4', '2.40'));
+  assert.ok(isIsoDate('2027-01-15') && !isIsoDate('2027-02-30') && !isIsoDate('15-01-2027'));
 });

@@ -1,7 +1,8 @@
 // Product event handlers (see "trigger" in manifest.yml).
 import { toPlainText } from './detect';
 import { extractPromises } from './extract';
-import { getComment, isDone, fireTripwire } from './jira';
+import { getComment, isDone, fireTripwire, projectKeyById, projectOf } from './jira';
+import { sameVersion, todayUtc } from './condition';
 import { getTripwire, saveTripwire, listTripwires } from './store';
 
 /** avi:jira:commented:issue — record conditional promises as DETECTED. */
@@ -22,7 +23,8 @@ export async function onComment(event) {
     if (await getTripwire(id)) continue;
     await saveTripwire({
       id, state: 'DETECTED',
-      sourceKey: issueKey, commentId, quote: p.sentence, task: p.task, watchKey: p.watchKey,
+      sourceKey: issueKey, commentId, quote: p.sentence, task: p.task,
+      watchKey: p.watchKey, watchVersion: p.watchVersion, watchDate: p.watchDate,
       ownerAccountId: comment.author.accountId, createdAt: Date.now(),
     });
   }
@@ -53,4 +55,21 @@ export async function onIssueUpdated(event) {
   const armed = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchKey === key);
   if (!armed.length || !(await isDone(key))) return;
   for (const tw of armed) await fire(tw);
+}
+
+/** avi:jira:released:version — fire armed tripwires waiting for this version in its project. */
+export async function onVersionReleased(event) {
+  const { name, projectId } = event.version;
+  const projectKey = await projectKeyById(projectId);
+  const armed = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchVersion
+    && sameVersion(tw.watchVersion, name) && projectOf(tw.sourceKey) === projectKey);
+  for (const tw of armed) await fire(tw);
+}
+
+/** Hourly scheduled trigger — fire armed tripwires whose date has arrived. */
+export async function onSchedule() {
+  const today = todayUtc();
+  const due = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchDate && tw.watchDate <= today);
+  // One failure must not block the rest; the next run retries it.
+  for (const tw of due) await fire(tw).catch((err) => console.warn('Date tripwire failed', tw.id, err.message));
 }

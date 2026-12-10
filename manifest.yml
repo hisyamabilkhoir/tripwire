@@ -29,6 +29,14 @@ modules:
       function: on-issue-updated
       events:
         - avi:jira:updated:issue
+    - key: tripwire-on-version-released
+      function: on-version-released
+      events:
+        - avi:jira:released:version
+  scheduledTrigger:
+    - key: tripwire-date-check
+      function: on-schedule
+      interval: hour
   rovo:mcp:
     - key: tripwire-mcp
       name: Tripwire
@@ -42,8 +50,8 @@ modules:
       function: mcp-arm
       actionVerb: CREATE
       description: >-
-        Record a temporary hack that must be undone once another Jira issue is done. Use it
-        whenever you add a temporary fix. When watchKey reaches Done, a follow-up ticket is created.
+        Record a temporary hack that must be undone once an issue is done, a version is released
+        or a date arrives. Use it whenever you add a temporary fix. A follow-up ticket is then created.
       inputs:
         issueKey:
           title: Issue with the workaround
@@ -53,8 +61,18 @@ modules:
         watchKey:
           title: Issue that ends it
           type: string
-          required: true
-          description: Jira key of the issue whose completion means the hack can go, e.g. PAY-12
+          required: false
+          description: Jira key of the issue whose completion means the hack can go, e.g. PAY-12. Give exactly one of watchKey, version, date.
+        version:
+          title: Release that ends it
+          type: string
+          required: false
+          description: Name of the release version in the same project, e.g. 2.4
+        date:
+          title: Date that ends it
+          type: string
+          required: false
+          description: Date in YYYY-MM-DD after which the hack must go
         task:
           title: What to do then
           type: string
@@ -102,6 +120,10 @@ modules:
       handler: index.onComment
     - key: on-issue-updated
       handler: index.onIssueUpdated
+    - key: on-version-released
+      handler: index.onVersionReleased
+    - key: on-schedule
+      handler: index.onSchedule
 resources:
   - key: main-ui-kit
     path: src/frontend/issue-panel.jsx

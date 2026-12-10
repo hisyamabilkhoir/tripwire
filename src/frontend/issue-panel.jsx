@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, { Box, Button, ButtonGroup, EmptyState, Inline, Link, Spinner, Stack, Strong, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { StateLozenge } from './shared';
+import { conditionText } from '../condition';
 
 const Tripwire = ({ tw, onChange }) => {
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ const Tripwire = ({ tw, onChange }) => {
       <Stack space="space.100">
         <Inline space="space.100" alignBlock="center">
           <StateLozenge state={tw.state} />
-          <Text>Fires when <Strong>{tw.watchKey}</Strong> is done</Text>
+          <Text>Fires when <Strong>{conditionText(tw)}</Strong></Text>
         </Inline>
         <Text><Strong>Promise:</Strong> "{tw.quote}"</Text>
         {tw.task && <Text><Strong>Follow-up ticket:</Strong> {tw.task}</Text>}

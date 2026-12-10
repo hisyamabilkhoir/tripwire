@@ -3,12 +3,13 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, { DynamicTable, EmptyState, Heading, Link, Spinner, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { StateLozenge } from './shared';
+import { conditionText } from '../condition';
 
 const head = { cells: [
   { key: 'state', content: 'State' },
   { key: 'promise', content: 'Promise' },
   { key: 'source', content: 'Written on' },
-  { key: 'watch', content: 'Fires when done' },
+  { key: 'watch', content: 'Fires when' },
   { key: 'followup', content: 'Follow-up' },
 ] };
 
@@ -23,7 +24,7 @@ const App = () => {
       { key: 'state', content: <StateLozenge state={tw.state} /> },
       { key: 'promise', content: <Text>{tw.quote}</Text> },
       { key: 'source', content: <Link href={`/browse/${tw.sourceKey}`}>{tw.sourceKey}</Link> },
-      { key: 'watch', content: <Link href={`/browse/${tw.watchKey}`}>{tw.watchKey}</Link> },
+      { key: 'watch', content: tw.watchKey ? <Link href={`/browse/${tw.watchKey}`}>{conditionText(tw)}</Link> : <Text>{conditionText(tw)}</Text> },
       { key: 'followup', content: tw.firedIssueKey ? <Link href={`/browse/${tw.firedIssueKey}`}>{tw.firedIssueKey}</Link> : <Text>—</Text> },
     ],
   }));

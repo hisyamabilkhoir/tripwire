@@ -1,6 +1,7 @@
 // Small wrappers around the Jira REST API. Triggers have no user, so these
 // run as the app (asApp). Resolvers use asUser for permission checks instead.
 import api, { route } from '@forge/api';
+import { conditionText, sameVersion, todayUtc } from './condition';
 
 async function jira(method, path, body) {
   const res = await api.asApp().requestJira(path, {
@@ -25,10 +26,11 @@ export async function userCanSee(issueKey) {
  */
 // shortcut: one request per distinct key; batch via JQL search if lists grow large.
 export async function filterVisible(tripwires, known = []) {
-  const keys = [...new Set(tripwires.flatMap((tw) => [tw.sourceKey, tw.watchKey]))];
+  const keys = [...new Set(tripwires.flatMap((tw) => [tw.sourceKey, tw.watchKey]).filter(Boolean))];
   const visible = new Set(known);
   await Promise.all(keys.filter((k) => !visible.has(k)).map(async (k) => { if (await userCanSee(k)) visible.add(k); }));
-  return tripwires.filter((tw) => visible.has(tw.sourceKey) && visible.has(tw.watchKey));
+  // Version and date conditions live in the source project, covered by the source check.
+  return tripwires.filter((tw) => visible.has(tw.sourceKey) && (!tw.watchKey || visible.has(tw.watchKey)));
 }
 
 /**
@@ -60,6 +62,27 @@ export async function isDone(issueKey) {
   return issue.fields.status.statusCategory.key === 'done';
 }
 
+/** Project key of an issue key, e.g. PAY for PAY-7. */
+export const projectOf = (issueKey) => issueKey.split('-')[0];
+
+/** Project key for a numeric project id (version events carry only the id). */
+export async function projectKeyById(projectId) {
+  return (await jira('GET', route`/rest/api/3/project/${projectId}`)).key;
+}
+
+/** Has a version with this name been released in the project? */
+export async function isVersionReleased(projectKey, name) {
+  const versions = await jira('GET', route`/rest/api/3/project/${projectKey}/versions`);
+  return versions.some((v) => v.released && sameVersion(v.name, name));
+}
+
+/** Is the tripwire's condition already satisfied right now? */
+export async function isMet(tw) {
+  if (tw.watchVersion) return isVersionReleased(projectOf(tw.sourceKey), tw.watchVersion);
+  if (tw.watchDate) return tw.watchDate <= todayUtc();
+  return isDone(tw.watchKey);
+}
+
 /** Smart-link card to an issue; ADF needs an absolute URL. */
 async function issueLink(key) {
   const { baseUrl } = await jira('GET', route`/rest/api/3/serverInfo`);
@@ -71,11 +94,11 @@ async function issueLink(key) {
  * Returns the new issue key.
  */
 export async function fireTripwire(tw) {
-  const project = tw.sourceKey.split('-')[0];
+  const project = projectOf(tw.sourceKey);
   const description = {
     type: 'doc', version: 1,
     content: [
-      { type: 'paragraph', content: [{ type: 'text', text: `Tripwire fired: ${tw.watchKey} is done. This promise was written on ${tw.sourceKey}:` }] },
+      { type: 'paragraph', content: [{ type: 'text', text: `Tripwire fired: ${conditionText(tw)}. This promise was written on ${tw.sourceKey}:` }] },
       { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: tw.quote }] }] },
     ],
   };
@@ -97,7 +120,7 @@ export async function fireTripwire(tw) {
         type: 'paragraph',
         content: [
           { type: 'mention', attrs: { id: tw.ownerAccountId } },
-          { type: 'text', text: ` Tripwire fired: ${tw.watchKey} is done, so your promise is due. Follow-up: ` },
+          { type: 'text', text: ` Tripwire fired: ${conditionText(tw)}, so your promise is due. Follow-up: ` },
           await issueLink(created.key),
         ],
       }],
