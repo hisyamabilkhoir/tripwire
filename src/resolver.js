@@ -16,7 +16,10 @@ async function userCanSee(issueKey) {
 /** Issue panel: tripwires written on this issue or watching it. */
 resolver.define('listForIssue', async ({ context }) => {
   const key = context.extension.issue.key;
-  return (await listTripwires()).filter((tw) => tw.sourceKey === key || tw.watchKey === key);
+  const mine = (await listTripwires()).filter((tw) => tw.sourceKey === key || tw.watchKey === key);
+  // Tripwires watching this issue may come from issues the user cannot open: hide those.
+  const checks = await Promise.all(mine.map((tw) => tw.sourceKey === key || userCanSee(tw.sourceKey)));
+  return mine.filter((_, i) => checks[i]);
 });
 
 /** Global page: every tripwire whose source issue the user can see. */
@@ -40,6 +43,8 @@ async function loadForPanel(id, context) {
 resolver.define('arm', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
   if (tw.state !== 'DETECTED') return tw;
+  // Arming reveals when the watched issue completes, so the user must be able to see it.
+  if (!(await userCanSee(tw.watchKey))) throw new Error(`You cannot view ${tw.watchKey}`);
   const armed = { ...tw, state: 'ARMED', armedAt: Date.now(), armedBy: context.accountId };
   await saveTripwire(armed);
   if (await isDone(armed.watchKey)) await fire(armed);

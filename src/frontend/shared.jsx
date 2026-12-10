@@ -3,6 +3,6 @@ import React from 'react';
 import { Lozenge } from '@forge/react';
 
 // Lozenge colour per lifecycle state.
-const APPEARANCE = { DETECTED: 'new', ARMED: 'inprogress', FIRED: 'success', DISMISSED: 'default' };
+const APPEARANCE = { DETECTED: 'new', ARMED: 'inprogress', FIRING: 'moved', FIRED: 'success', DISMISSED: 'default' };
 
 export const StateLozenge = ({ state }) => <Lozenge appearance={APPEARANCE[state]}>{state}</Lozenge>;
