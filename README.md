@@ -1,0 +1,88 @@
+# Tripwire
+
+**Alarms for conditional promises in Jira.**
+
+> "Let's use a feature flag for now. We'll remove it once PAY-12 is done."
+
+Teams write promises like this in Jira comments every day. Then other work piles up, PAY-12 ships months later, and nobody remembers the flag until it breaks something in production. Reminder apps know dates, not events, and nobody tracks hacks like this by hand.
+
+Tripwire finds these promises when they are written, lets the team arm them, and fires a follow-up ticket when the condition actually happens.
+
+Built for [Atlassian Codegeist 2026](https://codegeist2026.devpost.com/) on Forge.
+
+- **Install (Jira Cloud):** [install link](https://developer.atlassian.com/console/install/d10066ef-539d-41fd-9482-9a3eb711dfa4?signature=AYABeI6PhjdWYVx0OKssfJVwQbgAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBWNmez5L8U8rmL7w86p5TTgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDEniqH5vstcbzfySqwIBEIA7Vm1eCBAXo34zwuvKEBWHytJwUzTjcAdag17mRATdlgJ%2BCHCEJWCgWoQeTTocU6dIp322bTDNTBR%2F%2FIsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgH0XMVuj%2FC9QNGmmol%2FXGJ%2FAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQM3OFc668RSeIh9FdmAgEQgDtP3wAbKf%2FrvxLAJlMQ7Dnawz9GFGviPd6Sqx6%2BJLXSbxUUx9iagaIBH2T7yifthTdZS%2FTsAv6BTN7ByAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAXh802PEvKPfzbwf1dq%2BycgAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAw7LzOwluuwV%2BEvPEMCARCAOxNrnANYjS%2Bvnl39PLy1zYS8lvs8%2FTbX6nT8KamVl0VGjagXcaY1jKh8%2FSoY6n32cBNWMHJ9K3dflUyUAgAAAAAMAAAQAAAAAAAAAAAAAAAAAPpINvBgA99Pq33znTghRiH%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLuyo%2BfESwMx1hhM4qPEwyEH1pLkoQsHVb6oB0iwezi%2BsZCLnXFMhDElJf349ckSqObOzRIWRBvHDCAVE1JHX6tTv8%3D&product=jira)
+- **Privacy:** [PRIVACY.md](PRIVACY.md)
+
+## How it works: detect, arm, fire
+
+1. **Detect.** When someone comments on an issue, Tripwire reads the comment and looks for a conditional promise. It shows each one in the **Tripwire** issue panel as `DETECTED`, with the original sentence and the task.
+2. **Arm.** A person reviews the promise and presses **Arm**. Nothing is tracked without a human decision. An armed tripwire can be disarmed again.
+3. **Fire.** When the condition happens, Tripwire creates a follow-up Task in the same project. The task quotes the original promise, and Tripwire @mentions its author on the source issue.
+
+A tripwire waits for exactly one of three conditions:
+
+| Condition | Example comment | Fires on |
+|---|---|---|
+| Another issue is done | "Remove the flag once PAY-12 is done." | `avi:jira:updated:issue`, when the watched issue reaches the Done status category |
+| A version is released | "Drop the shim after v2.4 is released." | `avi:jira:released:version` in the source issue's project (`v2.4` and `2.4` match) |
+| A date arrives | "Keep the banner until 2027-01-15." | Hourly scheduled trigger, UTC |
+
+Comments can be in English, Indonesian or a mix of both.
+
+## Where it lives in Jira
+
+- **Issue panel**: the promises on this issue, with Arm, Dismiss and Disarm buttons.
+- **Global page** (Apps → Tripwire): every tripwire on the site with its state, condition and follow-up ticket.
+- **Rovo MCP server**: AI coding agents (for example Claude Code) can work with tripwires while they write code.
+  - `tripwire-arm` records a temporary hack the moment the agent adds it.
+  - `tripwire-list` lists tripwires by issue or state.
+  - `tripwire-check` shows which promises will fire before an issue is finished.
+
+## Detection
+
+Promise extraction uses **Forge LLM** (`claude-haiku-5-5`) with a forced tool call that returns structured promises. It catches phrasings that keywords miss and ignores near misses such as "let me know when PAY-12 is done".
+
+To keep this cheap and safe:
+
+- A keyword pre-check skips the LLM for ordinary comments.
+- Every LLM result must be grounded in the comment. The quote must appear verbatim and the issue key or version must occur in the text. A date must lie between today and five years ahead. Anything else is dropped, so a prompt injection or hallucination cannot invent a tripwire.
+- If the LLM call fails, a deterministic keyword parser takes over.
+
+## Security and permissions
+
+- Scopes: `read:jira-work`, `write:jira-work`, `storage:app`. No egress.
+- The panel only shows tripwires on issues the current user can see.
+- Arm and Disarm require permission to comment and create issues in the project.
+- Comments with restricted visibility (role or group) are skipped, so their text never reaches the panel.
+- Data stays in Forge storage on the customer's site. See [PRIVACY.md](PRIVACY.md).
+
+## Project layout
+
+```
+manifest.yml          Forge modules: issue panel, global page, triggers, scheduled trigger, Rovo MCP actions
+src/triggers.js       Event handlers: comment -> DETECTED, issue done / version released / date -> FIRED
+src/extract.js        Forge LLM extraction with keyword fallback
+src/detect.js         Keyword parser, ADF-to-text, LLM result validation
+src/condition.js      Condition helpers shared by backend and UI
+src/jira.js           Jira REST calls: permissions, follow-up ticket, mention comment
+src/store.js          Forge KVS storage for tripwire records
+src/resolver.js       UI actions: list, arm, dismiss, disarm
+src/mcp.js            Rovo MCP tools: arm, list, check
+src/frontend/         UI Kit issue panel and global page
+test/                 Unit tests (node --test test/detect.test.mjs)
+docs/                 Motion intro for the demo video
+```
+
+## Develop
+
+Requirements: Node.js 24 and the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/).
+
+```sh
+npm install
+node --test test/detect.test.mjs
+forge lint
+forge deploy --non-interactive -e development
+forge install --non-interactive --site <your-site>.atlassian.net --product jira --environment development
+```
+
+To use your own copy, run `forge register` first so the app gets an id in your Developer Space.
