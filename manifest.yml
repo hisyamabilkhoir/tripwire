@@ -1,30 +1,47 @@
 modules:
-  jira:globalPage:
-    - key: jira-global-page
-      resource: main-ui-kit/entry
+  jira:issuePanel:
+    - key: tripwire-issue-panel
+      resource: main-ui-kit
       resolver:
         function: resolver
       render: native
-      title: Global page
-  jira:issuePanel:
-    - key: jira-issue-panel
-      resource: main-ui-kit/entry-2
-      resolver:
-        function: resolver-2
-      render: native
-      title: Issue panel
+      title: Tripwire
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:globalPage:
+    - key: tripwire-global-page
+      resource: global-ui-kit
+      resolver:
+        function: resolver
+      render: native
+      title: Tripwire
+  trigger:
+    - key: tripwire-on-comment
+      function: on-comment
+      events:
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: true
+    - key: tripwire-on-issue-updated
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
   function:
     - key: resolver
-      handler: jira-global-page.handler
-    - key: resolver-2
-      handler: jira-issue-panel.handler
+      handler: index.handler
+    - key: on-comment
+      handler: index.onComment
+    - key: on-issue-updated
+      handler: index.onIssueUpdated
 resources:
   - key: main-ui-kit
-    path: src/frontend/main-ui-kit
-    entry:
-      entry: jira-global-page.jsx
-      entry-2: jira-issue-panel.jsx
+    path: src/frontend/issue-panel.jsx
+  - key: global-ui-kit
+    path: src/frontend/global-page.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

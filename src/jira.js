@@ -1,0 +1,68 @@
+// Small wrappers around the Jira REST API. Triggers have no user, so these
+// run as the app (asApp). Resolvers use asUser for permission checks instead.
+import api, { route } from '@forge/api';
+
+async function jira(method, path, body) {
+  const res = await api.asApp().requestJira(path, {
+    method,
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`Jira ${method} failed: ${res.status} ${await res.text()}`);
+  return res.status === 204 ? null : res.json();
+}
+
+export const getComment = (issueKey, commentId) =>
+  jira('GET', route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
+
+/** True when the issue sits in Jira's "Done" status category (any workflow). */
+export async function isDone(issueKey) {
+  const issue = await jira('GET', route`/rest/api/3/issue/${issueKey}?fields=status`);
+  return issue.fields.status.statusCategory.key === 'done';
+}
+
+/** Smart-link card to an issue; ADF needs an absolute URL. */
+async function issueLink(key) {
+  const { baseUrl } = await jira('GET', route`/rest/api/3/serverInfo`);
+  return { type: 'inlineCard', attrs: { url: `${baseUrl}/browse/${key}` } };
+}
+
+/**
+ * Creates the follow-up ticket and pings the owner on the original issue.
+ * Returns the new issue key.
+ */
+export async function fireTripwire(tw) {
+  const project = tw.sourceKey.split('-')[0];
+  const description = {
+    type: 'doc', version: 1,
+    content: [
+      { type: 'paragraph', content: [{ type: 'text', text: `Tripwire fired: ${tw.watchKey} is done. This promise was written on ${tw.sourceKey}:` }] },
+      { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: tw.quote }] }] },
+    ],
+  };
+  const fields = { project: { key: project }, summary: `[Tripwire] ${tw.quote}`.slice(0, 250), description };
+
+  // Prefer a "Task"; projects without it get the source issue's own type.
+  let created;
+  try {
+    created = await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { name: 'Task' } } });
+  } catch {
+    const src = await jira('GET', route`/rest/api/3/issue/${tw.sourceKey}?fields=issuetype`);
+    created = await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { id: src.fields.issuetype.id } } });
+  }
+
+  await jira('POST', route`/rest/api/3/issue/${tw.sourceKey}/comment`, {
+    body: {
+      type: 'doc', version: 1,
+      content: [{
+        type: 'paragraph',
+        content: [
+          { type: 'mention', attrs: { id: tw.ownerAccountId } },
+          { type: 'text', text: ` Tripwire fired: ${tw.watchKey} is done, so your promise is due. Follow-up: ` },
+          await issueLink(created.key),
+        ],
+      }],
+    },
+  });
+  return created.key;
+}
