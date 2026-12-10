@@ -42,6 +42,9 @@ resolver.define('arm', async ({ payload, context }) => {
 
 resolver.define('dismiss', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
+  // Disarming cancels someone's armed promise, so it needs the same rights as arming.
+  if (tw.state === 'ARMED' && !(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
+  if (!['DETECTED', 'ARMED'].includes(tw.state)) return tw;
   const dismissed = { ...tw, state: 'DISMISSED' };
   await saveTripwire(dismissed);
   return dismissed;

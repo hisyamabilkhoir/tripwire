@@ -27,6 +27,7 @@ const Tripwire = ({ tw, onChange }) => {
             <Button appearance="subtle" isDisabled={busy} onClick={() => act('dismiss')}>Dismiss</Button>
           </ButtonGroup>
         )}
+        {tw.state === 'ARMED' && <Button appearance="subtle" isDisabled={busy} onClick={() => act('dismiss')}>Disarm</Button>}
       </Stack>
     </Box>
   );
