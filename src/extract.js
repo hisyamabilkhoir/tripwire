@@ -1,0 +1,63 @@
+// Promise extraction with Forge LLM, falling back to the keyword parser.
+// The LLM catches phrasings the keywords miss ("flag ini cuma sampai PAY-12 beres")
+// and drops false positives ("kabari kalau PAY-12 done"). A human still presses Arm.
+import { chat } from '@forge/llm';
+import { detectPromises, cleanLlmPromises, ISSUE_KEY } from './detect';
+
+const MODEL = 'claude-haiku-5-5';
+
+const TOOL = {
+  type: 'function',
+  function: {
+    name: 'record_promises',
+    description: 'Record every conditional promise found in the comment (may be none).',
+    parameters: {
+      type: 'object',
+      properties: {
+        promises: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              watchKey: { type: 'string', description: 'Jira key of the issue whose completion triggers the promise' },
+              task: { type: 'string', description: 'Short imperative of what must be done then, in the comment\'s language' },
+              quote: { type: 'string', description: 'The exact sentence from the comment containing the promise' },
+            },
+            required: ['watchKey', 'task', 'quote'],
+          },
+        },
+      },
+      required: ['promises'],
+    },
+  },
+};
+
+const SYSTEM = `You find conditional promises in Jira comments: a temporary workaround or deferred task
+that someone commits to doing once ANOTHER Jira issue is finished (done, merged, released...).
+Comments may be English, Indonesian or mixed. Only report promises tied to an issue key that appears
+in the text and is not the current issue. Ignore requests for notifications, questions and plain references.`;
+
+/** Returns [{ watchKey, task?, sentence }] like detectPromises, but LLM-powered. */
+export async function extractPromises(text, selfKey) {
+  // Cost guard: no other issue key, no possible promise, no LLM call.
+  const otherKeys = [...text.matchAll(ISSUE_KEY)].filter((m) => m[1] !== selfKey);
+  if (!otherKeys.length) return [];
+  try {
+    const res = await chat({
+      model: MODEL,
+      max_completion_tokens: 400,
+      tools: [TOOL],
+      tool_choice: { type: 'function', function: { name: 'record_promises' } },
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: `Current issue: ${selfKey}\nComment:\n${text.slice(0, 4000)}` },
+      ],
+    });
+    const call = res.choices?.[0]?.message?.tool_calls?.[0];
+    const args = typeof call?.function?.arguments === 'string' ? JSON.parse(call.function.arguments) : call?.function?.arguments;
+    return cleanLlmPromises(args?.promises, text, selfKey);
+  } catch (err) {
+    console.warn('LLM extraction failed, using keyword parser', err.context?.responseText ?? err.message);
+    return detectPromises(text, selfKey);
+  }
+}

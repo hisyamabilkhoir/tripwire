@@ -1,5 +1,6 @@
 // Product event handlers (see "trigger" in manifest.yml).
-import { detectPromises, toPlainText } from './detect';
+import { toPlainText } from './detect';
+import { extractPromises } from './extract';
 import { getComment, isDone, fireTripwire } from './jira';
 import { getTripwire, saveTripwire, listTripwires } from './store';
 
@@ -14,14 +15,14 @@ export async function onComment(event) {
   const text = toPlainText(comment.body);
   if (text.includes('Tripwire fired')) return; // our own ping, never a promise
 
-  const promises = detectPromises(text, issueKey);
+  const promises = await extractPromises(text, issueKey);
   for (const [i, p] of promises.entries()) {
     // Deterministic id: a retried event overwrites instead of duplicating.
     const id = `${issueKey}-${commentId}-${i}`;
     if (await getTripwire(id)) continue;
     await saveTripwire({
       id, state: 'DETECTED',
-      sourceKey: issueKey, commentId, quote: p.sentence, watchKey: p.watchKey,
+      sourceKey: issueKey, commentId, quote: p.sentence, task: p.task, watchKey: p.watchKey,
       ownerAccountId: comment.author.accountId, createdAt: Date.now(),
     });
   }

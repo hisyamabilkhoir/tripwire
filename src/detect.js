@@ -4,10 +4,9 @@
 // A promise = a sentence that names another Jira issue AND a condition word
 // AND a "finished" word. The watched issue becomes the tripwire's condition.
 //
-// shortcut: keyword matching only, misses phrasing without these words;
-// upgrade to Forge LLM extraction once the core loop is proven.
+// Used as the fallback when Forge LLM extraction (extract.js) fails.
 
-const ISSUE_KEY = /\b([A-Z][A-Z0-9]+-\d+)\b/g;
+export const ISSUE_KEY = /\b([A-Z][A-Z0-9]+-\d+)\b/g;
 const CONDITION = /\b(kalau|kalo|jika|bila|setelah|sesudah|begitu|sampai|nunggu|menunggu|once|when|after|if|until)\b/i;
 const FINISHED = /\b(done|selesai|beres|kelar|rampung|resolved|closed|merged|released|shipped|rilis|live|lands?)\b/i;
 
@@ -42,4 +41,15 @@ export function detectPromises(text, selfKey) {
     if (keys.length) found.push({ watchKey: keys[0], sentence });
   }
   return found;
+}
+
+/**
+ * Keeps only well-formed LLM results whose watchKey really occurs in the comment
+ * (guards against hallucinated keys). Exported for tests.
+ */
+export function cleanLlmPromises(raw, text, selfKey) {
+  const keysInText = new Set([...text.matchAll(ISSUE_KEY)].map((m) => m[1]));
+  return (raw ?? [])
+    .filter((p) => p && keysInText.has(p.watchKey) && p.watchKey !== selfKey && p.task?.trim())
+    .map((p) => ({ watchKey: p.watchKey, task: p.task.trim().slice(0, 200), sentence: (p.quote || p.task).trim().slice(0, 500) }));
 }

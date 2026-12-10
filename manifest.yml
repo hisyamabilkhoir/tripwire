@@ -1,4 +1,8 @@
 modules:
+  llm:
+    - key: tripwire-llm
+      model:
+        - claude
   jira:issuePanel:
     - key: tripwire-issue-panel
       resource: main-ui-kit

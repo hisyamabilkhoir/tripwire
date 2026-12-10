@@ -3,6 +3,7 @@
     "@forge/api": "^8.6.0",
     "@forge/bridge": "^7.0.0",
     "@forge/kvs": "^2.1.4",
+    "@forge/llm": "^1.1.1",
     "@forge/react": "^12.0.0",
     "@forge/resolver": "^2.0.0",
     "react": "^18.2.0"

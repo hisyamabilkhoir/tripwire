@@ -79,7 +79,7 @@ export async function fireTripwire(tw) {
       { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: tw.quote }] }] },
     ],
   };
-  const fields = { project: { key: project }, summary: `[Tripwire] ${tw.quote}`.slice(0, 250), description };
+  const fields = { project: { key: project }, summary: `[Tripwire] ${tw.task || tw.quote}`.slice(0, 250), description };
 
   // Prefer a "Task"; projects without it get the source issue's own type.
   let created;
