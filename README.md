@@ -29,6 +29,14 @@ A tripwire waits for exactly one of three conditions:
 
 Comments can be in English, Indonesian or a mix of both.
 
+Two promises detected in one comment, waiting for a person to arm them:
+
+![Issue panel with two detected promises](docs/screenshots/detected.png)
+
+After version 3.0 is released, one has fired and created its follow-up ticket:
+
+![Issue panel with one armed and one fired tripwire](docs/screenshots/fired.png)
+
 ## Where it lives in Jira
 
 - **Issue panel**: the promises on this issue, with Arm, Dismiss and Disarm buttons.
@@ -37,6 +45,12 @@ Comments can be in English, Indonesian or a mix of both.
   - `tripwire-arm` records a temporary hack the moment the agent adds it.
   - `tripwire-list` lists tripwires by issue or state.
   - `tripwire-check` shows which promises will fire before an issue is finished.
+
+![Global page listing all tripwires on the site](docs/screenshots/global-page.png)
+
+Claude Code arming a tripwire through the Rovo MCP server:
+
+![Claude Code calling tripwire-arm](docs/screenshots/mcp.png)
 
 ## Detection
 
