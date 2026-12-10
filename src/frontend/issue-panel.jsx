@@ -18,6 +18,7 @@ const Tripwire = ({ tw, onChange }) => {
           <Text>Fires when <Strong>{tw.watchKey}</Strong> is done</Text>
         </Inline>
         <Text><Strong>Promise:</Strong> "{tw.quote}"</Text>
+        {tw.task && <Text><Strong>Follow-up ticket:</Strong> {tw.task}</Text>}
         {tw.state === 'FIRED' && <Text>Follow-up created: <Link href={`/browse/${tw.firedIssueKey}`}>{tw.firedIssueKey}</Link></Text>}
         {tw.state === 'DETECTED' && (
           <ButtonGroup>

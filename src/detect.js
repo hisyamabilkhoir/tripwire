@@ -44,12 +44,14 @@ export function detectPromises(text, selfKey) {
 }
 
 /**
- * Keeps only well-formed LLM results whose watchKey really occurs in the comment
- * (guards against hallucinated keys). Exported for tests.
+ * Keeps only well-formed LLM results whose watchKey and quote really occur in the
+ * comment, so injected or hallucinated text cannot become the stored promise.
  */
 export function cleanLlmPromises(raw, text, selfKey) {
   const keysInText = new Set([...text.matchAll(ISSUE_KEY)].map((m) => m[1]));
   return (raw ?? [])
-    .filter((p) => p && keysInText.has(p.watchKey) && p.watchKey !== selfKey && p.task?.trim())
-    .map((p) => ({ watchKey: p.watchKey, task: p.task.trim().slice(0, 200), sentence: (p.quote || p.task).trim().slice(0, 500) }));
+    .filter((p) => p && keysInText.has(p.watchKey) && p.watchKey !== selfKey && p.task?.trim()
+      && p.quote?.trim() && text.includes(p.quote.trim()))
+    // The task becomes a ticket summary: plain single-line text only.
+    .map((p) => ({ watchKey: p.watchKey, task: p.task.replace(/\s+/g, ' ').trim().slice(0, 200), sentence: p.quote.trim().slice(0, 500) }));
 }

@@ -57,7 +57,8 @@ export async function extractPromises(text, selfKey) {
     const args = typeof call?.function?.arguments === 'string' ? JSON.parse(call.function.arguments) : call?.function?.arguments;
     return cleanLlmPromises(args?.promises, text, selfKey);
   } catch (err) {
-    console.warn('LLM extraction failed, using keyword parser', err.context?.responseText ?? err.message);
+    // Metadata only: the response may echo comment content.
+    console.warn('LLM extraction failed, using keyword parser', err.name, err.context?.status ?? '');
     return detectPromises(text, selfKey);
   }
 }

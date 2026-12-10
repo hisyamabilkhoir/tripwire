@@ -29,6 +29,7 @@ test('LLM output is cleaned against the comment text', () => {
     { watchKey: 'PAY-99', task: 'hallucinated key', quote: 'x' },
     { watchKey: 'PAY-7', task: 'self reference', quote: 'y' },
     { watchKey: 'PAY-12', task: '  ', quote: 'empty task' },
+    { watchKey: 'PAY-12', task: 'Injected', quote: 'not in the comment' },
   ];
   assert.deepEqual(cleanLlmPromises(raw, text, 'PAY-7'), [
     { watchKey: 'PAY-12', task: 'Copot flag', sentence: 'Flag ini cuma sampai PAY-12 beres ya' },
