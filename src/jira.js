@@ -18,6 +18,33 @@ export async function userCanSee(issueKey) {
   return res.ok;
 }
 
+/**
+ * Keeps only tripwires whose source AND watched issue the current user can view
+ * (state FIRED would otherwise reveal that a hidden issue is done).
+ * `known` lists keys already proven visible, e.g. the issue a panel is open on.
+ */
+// shortcut: one request per distinct key; batch via JQL search if lists grow large.
+export async function filterVisible(tripwires, known = []) {
+  const keys = [...new Set(tripwires.flatMap((tw) => [tw.sourceKey, tw.watchKey]))];
+  const visible = new Set(known);
+  await Promise.all(keys.filter((k) => !visible.has(k)).map(async (k) => { if (await userCanSee(k)) visible.add(k); }));
+  return tripwires.filter((tw) => visible.has(tw.sourceKey) && visible.has(tw.watchKey));
+}
+
+/**
+ * Does the current user hold all these project permissions on the issue?
+ * Writes happen as the app, so arming must be limited to users who could
+ * comment and create issues themselves.
+ */
+export async function userHas(issueKey, permissions) {
+  const res = await api.asUser().requestJira(
+    route`/rest/api/3/mypermissions?issueKey=${issueKey}&permissions=${permissions.join(',')}`,
+  );
+  if (!res.ok) return false;
+  const { permissions: got } = await res.json();
+  return permissions.every((p) => got[p]?.havePermission);
+}
+
 /** Comments on an issue as the app, e.g. to record an agent-armed tripwire. */
 export const addComment = (issueKey, text) =>
   jira('POST', route`/rest/api/3/issue/${issueKey}/comment`, {

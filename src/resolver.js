@@ -1,7 +1,8 @@
 // Backend for both UI modules (issue panel + global page).
 import Resolver from '@forge/resolver';
 import { getTripwire, saveTripwire, listTripwires } from './store';
-import { isDone, userCanSee } from './jira';
+import { isDone, userCanSee, userHas, filterVisible } from './jira';
+import { ARM_PERMISSIONS } from './mcp';
 import { fire } from './triggers';
 
 const resolver = new Resolver();
@@ -10,19 +11,13 @@ const resolver = new Resolver();
 resolver.define('listForIssue', async ({ context }) => {
   const key = context.extension.issue.key;
   const mine = (await listTripwires()).filter((tw) => tw.sourceKey === key || tw.watchKey === key);
-  // Tripwires watching this issue may come from issues the user cannot open: hide those.
-  const checks = await Promise.all(mine.map((tw) => tw.sourceKey === key || userCanSee(tw.sourceKey)));
-  return mine.filter((_, i) => checks[i]);
+  return filterVisible(mine, [key]);
 });
 
 /** Global page: every tripwire whose source issue the user can see. */
 resolver.define('listAll', async () => {
   const all = (await listTripwires()).filter((tw) => tw.state !== 'DISMISSED');
-  const keys = [...new Set(all.map((tw) => tw.sourceKey))];
-  const visible = new Set();
-  // shortcut: one permission check per source issue; batch via JQL search if lists grow large.
-  await Promise.all(keys.map(async (k) => { if (await userCanSee(k)) visible.add(k); }));
-  return all.filter((tw) => visible.has(tw.sourceKey));
+  return filterVisible(all);
 });
 
 /** Loads a tripwire only if it belongs to the issue the panel is open on. */
@@ -38,6 +33,7 @@ resolver.define('arm', async ({ payload, context }) => {
   if (tw.state !== 'DETECTED') return tw;
   // Arming reveals when the watched issue completes, so the user must be able to see it.
   if (!(await userCanSee(tw.watchKey))) throw new Error(`You cannot view ${tw.watchKey}`);
+  if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
   const armed = { ...tw, state: 'ARMED', armedAt: Date.now(), armedBy: context.accountId };
   await saveTripwire(armed);
   if (await isDone(armed.watchKey)) await fire(armed);

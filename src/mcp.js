@@ -1,10 +1,12 @@
 // Rovo MCP tools (see "action" + "rovo:mcp" in manifest.yml).
 // Each handler gets (payload, context). Inputs come from an LLM, so every
 // issue key is checked against the calling user's own Jira permissions.
-import { isDone, userCanSee, addComment } from './jira';
+import { isDone, userCanSee, userHas, addComment, filterVisible } from './jira';
 import { listTripwires, saveTripwire, getTripwire } from './store';
 import { fire } from './triggers';
 
+// Arming leads to an app-made comment and follow-up issue in the source project.
+export const ARM_PERMISSIONS = ['ADD_COMMENTS', 'CREATE_ISSUES'];
 const KEY = /^[A-Z][A-Z0-9]+-\d+$/;
 const accountIdOf = (context) => context?.principal?.accountId ?? context?.accountId;
 
@@ -27,6 +29,9 @@ export async function mcpArm(payload, context) {
   const err = (await checkKey('issueKey', issueKey)) ?? (await checkKey('watchKey', watchKey));
   if (err) return { ok: false, error: err };
   if (issueKey === watchKey) return { ok: false, error: 'issueKey and watchKey must differ.' };
+  if (!(await userHas(issueKey, ARM_PERMISSIONS))) {
+    return { ok: false, error: `You need permission to comment and create issues in ${issueKey}'s project.` };
+  }
   if (!task?.trim()) return { ok: false, error: 'task must describe what to do when watchKey is done.' };
 
   const id = `${issueKey}-mcp-${Date.now()}`;
@@ -53,10 +58,7 @@ export async function mcpList(payload) {
   let list = (await listTripwires()).filter((tw) => tw.state !== 'DISMISSED');
   if (issueKey) list = list.filter((tw) => tw.sourceKey === issueKey || tw.watchKey === issueKey);
   if (state) list = list.filter((tw) => tw.state === state.toUpperCase());
-  const keys = [...new Set(list.map((tw) => tw.sourceKey))];
-  const visible = new Set();
-  await Promise.all(keys.map(async (k) => { if (await userCanSee(k)) visible.add(k); }));
-  return { ok: true, tripwires: list.filter((tw) => visible.has(tw.sourceKey)).slice(0, 50).map(brief) };
+  return { ok: true, tripwires: (await filterVisible(list)).slice(0, 50).map(brief) };
 }
 
 /** tripwire-check: what fires if this issue is closed? Run before finishing work. */
