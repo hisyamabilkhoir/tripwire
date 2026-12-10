@@ -32,7 +32,7 @@ const App = () => {
   return (
     <Stack space="space.200">
       <Heading as="h2">Tripwires</Heading>
-      <Text>Conditional promises from Jira comments. Armed tripwires fire when their issue reaches Done.</Text>
+      <Text>Conditional promises from Jira comments. Armed tripwires fire when their issue is done, their version is released, or their date arrives.</Text>
       {rows.length ? <DynamicTable head={head} rows={rows} /> : <EmptyState header="No tripwires yet" />}
     </Stack>
   );
