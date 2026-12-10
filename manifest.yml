@@ -25,7 +25,73 @@ modules:
       function: on-issue-updated
       events:
         - avi:jira:updated:issue
+  rovo:mcp:
+    - key: tripwire-mcp
+      name: Tripwire
+      tools:
+        - tripwire-arm
+        - tripwire-list
+        - tripwire-check
+  action:
+    - key: tripwire-arm
+      name: Arm a tripwire
+      function: mcp-arm
+      actionVerb: CREATE
+      description: >-
+        Record a temporary hack that must be undone once another Jira issue is done. Use it
+        whenever you add a temporary fix. When watchKey reaches Done, a follow-up ticket is created.
+      inputs:
+        issueKey:
+          title: Issue with the workaround
+          type: string
+          required: true
+          description: Jira key of the issue where the temporary hack lives, e.g. PAY-7
+        watchKey:
+          title: Issue that ends it
+          type: string
+          required: true
+          description: Jira key of the issue whose completion means the hack can go, e.g. PAY-12
+        task:
+          title: What to do then
+          type: string
+          required: true
+          description: What must happen once watchKey is done, e.g. "Remove the legacy-checkout feature flag in src/pay.ts"
+    - key: tripwire-list
+      name: List tripwires
+      function: mcp-list
+      actionVerb: GET
+      description: >-
+        List conditional promises (tripwires) in Jira, optionally for one issue and/or one state.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Only tripwires written on or watching this Jira issue
+        state:
+          title: State
+          type: string
+          required: false
+          description: DETECTED, ARMED or FIRED
+    - key: tripwire-check
+      name: Check an issue for tripwires
+      function: mcp-check
+      actionVerb: GET
+      description: >-
+        Before finishing a Jira issue, check which armed promises wait for it and will fire when it is done.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira key of the issue you are about to finish, e.g. PAY-12
   function:
+    - key: mcp-arm
+      handler: index.mcpArm
+    - key: mcp-list
+      handler: index.mcpList
+    - key: mcp-check
+      handler: index.mcpCheck
     - key: resolver
       handler: index.handler
     - key: on-comment
@@ -47,4 +113,11 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
+  rovo:
+    tag: tripwire
+    description: Alarms for conditional promises and temporary hacks in Jira
+    keywords:
+      - tech-debt
+      - reminders
+      - workarounds
   id: ari:cloud:ecosystem::app/d10066ef-539d-41fd-9482-9a3eb711dfa4

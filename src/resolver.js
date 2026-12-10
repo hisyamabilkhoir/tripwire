@@ -1,17 +1,10 @@
 // Backend for both UI modules (issue panel + global page).
 import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
 import { getTripwire, saveTripwire, listTripwires } from './store';
-import { isDone } from './jira';
+import { isDone, userCanSee } from './jira';
 import { fire } from './triggers';
 
 const resolver = new Resolver();
-
-/** Can the current user see this issue? asUser applies Jira's own permissions. */
-async function userCanSee(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
-  return res.ok;
-}
 
 /** Issue panel: tripwires written on this issue or watching it. */
 resolver.define('listForIssue', async ({ context }) => {

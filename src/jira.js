@@ -12,6 +12,18 @@ async function jira(method, path, body) {
   return res.status === 204 ? null : res.json();
 }
 
+/** Can the current user see this issue? asUser applies Jira's own permissions. */
+export async function userCanSee(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`);
+  return res.ok;
+}
+
+/** Comments on an issue as the app, e.g. to record an agent-armed tripwire. */
+export const addComment = (issueKey, text) =>
+  jira('POST', route`/rest/api/3/issue/${issueKey}/comment`, {
+    body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+  });
+
 export const getComment = (issueKey, commentId) =>
   jira('GET', route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
 
