@@ -113,6 +113,8 @@ export async function fireTripwire(tw) {
     created = await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { id: src.fields.issuetype.id } } });
   }
 
+  // The ticket exists now: a failed ping must not bubble up, or the caller would
+  // reset to ARMED and a retry would create a duplicate ticket.
   await jira('POST', route`/rest/api/3/issue/${tw.sourceKey}/comment`, {
     body: {
       type: 'doc', version: 1,
@@ -125,6 +127,6 @@ export async function fireTripwire(tw) {
         ],
       }],
     },
-  });
+  }).catch((err) => console.warn('Tripwire ping failed', tw.id, err.message));
   return created.key;
 }
