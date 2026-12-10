@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tripwire — Intro</title>
+<style>
+  :root{
+    --ink:#1d2330; --ink2:#323a4a; --muted:#6b7385; --line:#dfe2e9; --paper:#f7f5f0; --card:#fff;
+    --wire:#e0662b; --wire-soft:#fbe3d6; --wire-deep:#a8441a;
+    --armed:#2f6fde; --armed-soft:#dfe9fb; --armed-deep:#2153a8;
+    --ok:#2e8a57; --ok-soft:#dcefe3; --grey:#eceef2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0f1218;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink)}
+  #outer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  #wrap{width:1280px;height:776px;flex:none;transform-origin:center center}
+  #stage{position:relative;width:1280px;height:720px;overflow:hidden;border-radius:14px;
+    background:radial-gradient(circle at 1px 1px,#e4e0d6 1px,transparent 1.3px) 0 0/22px 22px,var(--paper)}
+  .scene{position:absolute;inset:0;opacity:0}
+  .abs{position:absolute}
+  .win{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px -20px rgba(29,35,48,.35);overflow:hidden}
+  .bar{height:40px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px;padding:0 16px;font-size:13px;color:var(--muted)}
+  .dot{width:10px;height:10px;border-radius:50%;background:#e3e5ea}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.05em;padding:4px 10px;border-radius:99px}
+  .p-ok{background:var(--ok-soft);color:#21653f}.p-grey{background:var(--grey);color:#4d5566}
+  .p-arm{background:var(--armed-soft);color:var(--armed-deep)}.p-wire{background:var(--wire-soft);color:var(--wire-deep)}
+  .p-prog{background:#fff3d6;color:#8a5a00}
+  .skel{height:10px;border-radius:6px;background:#eef0f3;margin:9px 0}
+  .avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;font-size:14px;flex:none}
+  #cap{position:absolute;left:50%;top:22px;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:17px;font-weight:600;
+    padding:9px 20px;border-radius:99px;white-space:nowrap;opacity:0;z-index:50;box-shadow:0 8px 24px -10px rgba(0,0,0,.5)}
+  .month{position:absolute;font-size:15px;font-weight:700;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;display:flex;align-items:center;gap:10px}
+  .month b{display:inline-block;min-width:90px;font-size:30px;color:var(--ink);letter-spacing:0;text-transform:none}
+  mark{background:linear-gradient(var(--wire-soft),var(--wire-soft)) no-repeat 0 0/0% 100%;color:inherit;padding:1px 2px;border-radius:4px}
+  .field{position:absolute;left:28px;right:28px;height:50px;border-bottom:1px dashed var(--line);display:flex;align-items:center}
+  .field .k{width:92px;font-size:13px;color:var(--muted);font-weight:600}
+  .field .v{font-size:15px;font-weight:600;opacity:0;transform-origin:left center}
+  .btn{position:absolute;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+  .spark{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--wire);box-shadow:0 0 0 6px rgba(224,102,43,.18),0 0 18px 4px rgba(224,102,43,.55);opacity:0;z-index:40}
+  .term{background:#161a22;border-radius:14px;box-shadow:0 18px 50px -18px rgba(0,0,0,.6);font-family:Consolas,"Cascadia Mono",monospace;font-size:17px;line-height:1.65;color:#d8dbe2;overflow:hidden}
+  .term .tb{height:40px;display:flex;align-items:center;gap:7px;padding:0 16px;border-bottom:1px solid #262b36;font-family:"Segoe UI",sans-serif;font-size:13px;color:#8d94a3}
+  .term .tb .dot{background:#2c323e}
+  .tl{white-space:pre;opacity:0}
+  .entry{position:absolute;left:24px;right:24px;height:84px;border-radius:12px;border:1px solid var(--line);background:#fff;padding:14px 16px;opacity:0}
+  .entry .id{font-weight:800;font-size:15px}
+  .entry .c{font-size:14px;color:var(--ink2);margin-top:4px}
+  .entry .s{font-size:12px;color:var(--muted);margin-top:3px}
+  .col{position:absolute;top:120px;width:320px;height:330px;background:#eef0f3;border-radius:14px;padding:14px 16px}
+  .col h4{margin:0;font-size:13px;letter-spacing:.08em;color:var(--muted)}
+  .kcard{position:absolute;width:288px;height:84px;background:#fff;border-radius:10px;border:1px solid var(--line);padding:12px 14px;box-shadow:0 2px 0 rgba(29,35,48,.04)}
+  .kcard .k{font-size:12px;font-weight:700;color:var(--muted)}
+  .kcard .t{font-size:15px;font-weight:600;margin-top:4px}
+  #ctrl{display:flex;align-items:center;gap:14px;height:56px;padding:0 6px;color:#aab1bf;font-size:13px}
+  #ctrl button{background:#232937;color:#e6e9ef;border:0;border-radius:8px;height:34px;padding:0 14px;font:600 13px "Segoe UI",sans-serif;cursor:pointer}
+  #ctrl button:hover{background:#2e3647}
+  #prog{flex:1;height:6px;background:#232937;border-radius:99px;position:relative;cursor:pointer}
+  #fill{position:absolute;left:0;top:0;bottom:0;background:var(--wire);border-radius:99px;width:0}
+  #tc{width:70px;text-align:right;font-variant-numeric:tabular-nums}
+  .tool{top:250px;width:250px;height:180px;padding:20px 20px;opacity:0}
+  .tool .tk{font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--muted)}
+  .tool .tt{font-size:21px;font-weight:700;margin-top:12px}
+  .tool .td{font-size:15px;color:var(--ink2);margin-top:8px;line-height:1.5}
+  .tool .x{position:absolute;right:16px;top:14px;width:34px;height:34px;border-radius:50%;background:#c0392b;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:17px;opacity:0}
+  @media (prefers-reduced-motion: reduce){ #note{display:block!important} }
+</style>
+</head>
+<body>
+<div id="outer"><div id="wrap">
+<div id="stage"></div>
+<div id="ctrl">
+  <button id="bPlay">Pause</button>
+  <button id="bRestart">Ulang</button>
+  <div id="prog"><div id="fill"></div></div>
+  <span id="tc">0.0s</span>
+</div>
+</div></div>
+
+<template id="tpl">
+  <div id="cap"></div>
+
+  <!-- ===== S1: TITLE ===== -->
+  <div class="scene" id="s1">
+    <svg class="abs" style="inset:0" width="1280" height="720" viewBox="0 0 1280 720">
+      <rect id="s1-p1" x="300" y="390" width="16" height="140" rx="4" fill="#3a4252"/>
+      <rect id="s1-p2" x="964" y="390" width="16" height="140" rx="4" fill="#3a4252"/>
+      <line x1="200" y1="530" x2="1080" y2="530" stroke="#d6d2c8" stroke-width="2"/>
+      <line id="s1-wire" x1="316" y1="440" x2="964" y2="440" stroke="#e0662b" stroke-width="5" stroke-linecap="round" stroke-dasharray="648" stroke-dashoffset="648"/>
+      <g id="s1-tags" opacity="0" font-size="17" font-weight="600">
+        <rect x="390" y="422" width="220" height="36" rx="18" fill="#fff" stroke="#e0662b" stroke-width="1.5"/>
+        <text x="500" y="446" text-anchor="middle" fill="#a8441a">condition: PAY-12 = Done</text>
+        <rect x="640" y="422" width="250" height="36" rx="18" fill="#fff" stroke="#e0662b" stroke-width="1.5"/>
+        <text x="765" y="446" text-anchor="middle" fill="#a8441a">task: remove feature flag</text>
+      </g>
+      <g id="s1-bell" opacity="0" transform="translate(972,318)">
+        <g id="s1-bellr">
+          <path d="M0 6 C -20 8,-22 42,-27 62 L 27 62 C 22 42,20 8,0 6 Z" fill="#e0662b"/>
+          <rect x="-5" y="-4" width="10" height="12" rx="3" fill="#a8441a"/>
+          <circle cx="0" cy="69" r="7" fill="#a8441a"/>
+        </g>
+      </g>
+    </svg>
+    <div class="abs" id="s1-title" style="left:0;right:0;top:170px;text-align:center;opacity:0">
+      <div style="font-size:15px;letter-spacing:.3em;font-weight:700;color:var(--wire)">CODEGEIST 2026</div>
+      <div style="font-size:104px;font-weight:800;letter-spacing:-.03em;line-height:1.05">Tripwire</div>
+    </div>
+    <div class="abs" id="s1-sub" style="left:0;right:0;top:318px;text-align:center;font-size:24px;color:var(--ink2);opacity:0">Alarms for conditional promises in Jira</div>
+  </div>
+
+  <!-- ===== S2/S3: ISSUE + PANEL ===== -->
+  <div class="scene" id="s2">
+    <div class="win abs" id="issue" style="left:80px;top:84px;width:640px;height:576px;opacity:0">
+      <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:10px">Projects / Payments / PAY-7</span></div>
+      <div style="padding:20px 28px 0">
+        <div style="font-size:13px;font-weight:700;color:var(--muted)">PAY-7</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
+          <div style="font-size:24px;font-weight:700">Checkout fails on Safari 17</div>
+          <span class="pill p-ok">DONE</span>
+        </div>
+        <div class="skel" style="width:92%;margin-top:18px"></div><div class="skel" style="width:78%"></div><div class="skel" style="width:60%"></div>
+        <div style="font-size:13px;font-weight:700;color:var(--muted);margin-top:22px;letter-spacing:.06em">ACTIVITY</div>
+      </div>
+      <div class="abs" id="clist" style="left:28px;right:28px;top:250px">
+        <div id="f1" style="height:0;overflow:hidden;opacity:0"><div style="display:flex;gap:12px;padding:6px 0"><div class="avatar" style="background:#8a94a8">R</div><div style="flex:1"><div class="skel" style="width:40%;margin:4px 0 8px"></div><div class="skel" style="width:85%"></div></div></div></div>
+        <div id="f2" style="height:0;overflow:hidden;opacity:0"><div style="display:flex;gap:12px;padding:6px 0"><div class="avatar" style="background:#7b9b8a">A</div><div style="flex:1"><div class="skel" style="width:30%;margin:4px 0 8px"></div><div class="skel" style="width:70%"></div></div></div></div>
+        <div id="f3" style="height:0;overflow:hidden;opacity:0"><div style="display:flex;gap:12px;padding:6px 0"><div class="avatar" style="background:#a38f7a">M</div><div style="flex:1"><div class="skel" style="width:35%;margin:4px 0 8px"></div><div class="skel" style="width:90%"></div></div></div></div>
+        <div id="cDina" style="display:flex;gap:12px;padding:6px 0;opacity:0">
+          <div class="avatar" style="background:var(--wire)">D</div>
+          <div style="flex:1">
+            <div style="font-size:14px"><b>Dina Prasetyo</b> <span style="color:var(--muted)">· 12 Mar</span></div>
+            <div id="cText" style="margin-top:8px;background:#f6f7f9;border-radius:10px;padding:12px 14px;font-size:17px;line-height:1.55;min-height:80px"></div>
+          </div>
+        </div>
+      </div>
+      <div class="abs" id="beam" style="left:0;right:0;top:0;height:70px;opacity:0;background:linear-gradient(180deg,rgba(224,102,43,0),rgba(224,102,43,.16),rgba(224,102,43,0));border-bottom:2px solid rgba(224,102,43,.55)"></div>
+    </div>
+
+    <div class="month" id="m2" style="left:780px;top:96px;opacity:0">Month <b id="m2v">March</b></div>
+
+    <div class="win abs" id="panel" style="left:1300px;top:84px;width:440px;height:576px">
+      <div class="bar" style="justify-content:space-between">
+        <span style="display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:700;font-size:14px">
+          <svg width="60" height="22" viewBox="0 0 60 22"><path id="wicon" d="M2 8 Q 30 20 58 8" stroke="#e0662b" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="2" cy="8" r="3" fill="#3a4252"/><circle cx="58" cy="8" r="3" fill="#3a4252"/></svg>
+          Tripwire
+        </span>
+        <span class="pill p-grey" id="state">DETECTED</span>
+      </div>
+      <div class="abs" style="left:28px;top:66px;font-size:20px;font-weight:700">1 janji bersyarat ditemukan</div>
+      <div class="abs" style="left:28px;top:98px;font-size:14px;color:var(--muted)">Periksa, lalu pasang sebagai tripwire.</div>
+      <div class="field" style="top:140px"><span class="k">Syarat</span><span class="v" id="v1"><span class="pill p-arm" style="font-size:13px">PAY-12 → Done</span></span></div>
+      <div class="field" style="top:202px"><span class="k">Tugas</span><span class="v" id="v2">Hapus flag checkout_v1_fallback</span></div>
+      <div class="field" style="top:264px"><span class="k">Pemilik</span><span class="v" id="v3" style="display:flex;align-items:center;gap:8px"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:var(--wire)">D</span>Dina Prasetyo</span></div>
+      <div class="field" style="top:326px"><span class="k">Sumber</span><span class="v" id="v4" style="font-size:14px;color:var(--ink2)">komentar PAY-7 · 12 Mar</span></div>
+      <div class="btn" id="bArm" style="left:28px;top:420px;width:150px;background:var(--armed);color:#fff">Arm</div>
+      <div class="btn" style="left:192px;top:420px;width:120px;border:1.5px solid var(--line);color:var(--muted)">Abaikan</div>
+      <div class="abs" id="ripple" style="left:103px;top:441px;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(47,111,222,.35);opacity:0"></div>
+      <div class="abs" id="armedNote" style="left:28px;top:486px;right:28px;font-size:14px;color:var(--armed-deep);opacity:0">Menunggu event: <b>PAY-12</b> berubah ke <b>Done</b></div>
+    </div>
+    <div class="spark" id="sp1"></div><div class="spark" id="sp2"></div><div class="spark" id="sp3"></div><div class="spark" id="sp4"></div>
+    <svg class="abs" id="cursor" style="left:1180px;top:690px;opacity:0;z-index:45" width="28" height="34" viewBox="0 0 28 34"><path d="M3 2 L3 27 L9.5 21 L14 31 L18.5 29 L14 19.5 L23 19.5 Z" fill="#1d2330" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+  </div>
+
+  <!-- ===== S2b: WHY IT GETS LOST ===== -->
+  <div class="scene" id="sP">
+    <div id="tlGroup" class="abs" style="inset:0">
+      <svg class="abs" style="inset:0" width="1280" height="720" viewBox="0 0 1280 720">
+        <line id="tlLine" x1="110" y1="330" x2="1160" y2="330" stroke="#3a4252" stroke-width="4" stroke-linecap="round" stroke-dasharray="1050" stroke-dashoffset="1050"/>
+        <polygon id="tlHead" points="1160,320 1180,330 1160,340" fill="#3a4252" opacity="0"/>
+        <path id="tlArc" d="M760 292 Q 910 170 1060 292" stroke="#e0662b" stroke-width="3" fill="none" stroke-dasharray="7 7" opacity="0"/>
+        <g id="d1" opacity="0"><circle cx="200" cy="330" r="13" fill="#e0662b"/></g>
+        <g id="d2" opacity="0"><circle cx="460" cy="330" r="10" fill="#9aa2b1"/></g>
+        <g id="d3" opacity="0"><circle cx="760" cy="330" r="15" fill="#2f6fde"/></g>
+        <circle id="d4ring" cx="1060" cy="330" r="15" fill="none" stroke="#c0392b" stroke-width="3" opacity="0"/>
+        <g id="d4" opacity="0"><circle cx="1060" cy="330" r="15" fill="#c0392b"/></g>
+      </svg>
+      <div class="abs" id="l1" style="left:100px;width:200px;top:282px;text-align:center;font-weight:700;font-size:18px;opacity:0">March</div>
+      <div class="abs" id="l2" style="left:360px;width:200px;top:282px;text-align:center;font-size:18px;color:var(--muted);opacity:0">April–June</div>
+      <div class="abs" id="l3" style="left:660px;width:200px;top:282px;text-align:center;font-weight:700;font-size:18px;opacity:0">July</div>
+      <div class="abs" id="l4" style="left:960px;width:200px;top:282px;text-align:center;font-weight:700;font-size:18px;opacity:0">November</div>
+      <div class="win abs" id="k1" style="left:95px;top:372px;width:230px;padding:12px 14px;font-size:15px;opacity:0;box-shadow:none">Comment on PAY-7:<div style="color:var(--wire-deep);font-style:italic;margin-top:4px">"use a flag for now, remove it once PAY-12 is done"</div></div>
+      <div class="abs" id="k2" style="left:340px;width:240px;top:376px;text-align:center;font-size:15px;color:var(--muted);line-height:1.5;opacity:0">PAY-7 is closed.<br>The comment sinks.</div>
+      <div class="abs" id="k3" style="left:625px;width:270px;top:376px;text-align:center;font-size:15px;line-height:1.5;opacity:0"><b>PAY-12 → Done</b><br><span style="color:var(--muted)">nobody notices the condition is met</span></div>
+      <div class="abs" id="q3" style="left:690px;top:214px;width:44px;height:44px;border-radius:50%;background:#fff;border:2px solid var(--armed);color:var(--armed);font-weight:800;font-size:24px;display:flex;align-items:center;justify-content:center;opacity:0">?</div>
+      <div class="abs" id="k4" style="left:960px;width:200px;top:372px;text-align:center;background:#fde8e4;border:1.5px solid #e6b3a9;border-radius:12px;padding:12px;font-size:15px;color:#8e2a1d;line-height:1.45;opacity:0"><b>Production incident</b><br>the old flag breaks a new feature</div>
+      <div class="abs" id="arcL" style="left:760px;width:300px;top:170px;text-align:center;font-weight:700;font-size:17px;color:var(--wire-deep);opacity:0">4 months of invisible debt</div>
+    </div>
+
+    <div class="abs" id="whyH" style="left:0;right:0;top:150px;text-align:center;font-size:30px;font-weight:800;opacity:0">Why existing tools aren't enough</div>
+    <div class="win abs tool" id="w1" style="left:110px"><div class="tk">REMINDER APP</div><div class="tt">Date-based</div><div class="td">But the condition is an <b>event</b>.</div><div class="x" id="x1">✕</div></div>
+    <div class="win abs tool" id="w2" style="left:380px"><div class="tk">TECH-DEBT TRACKER</div><div class="tt">Filled in by hand</div><div class="td">So it is rarely used and goes stale.</div><div class="x" id="x2">✕</div></div>
+    <div class="win abs tool" id="w3" style="left:650px"><div class="tk">MENTION / FOLLOW-UP</div><div class="tt">Only @mentions</div><div class="td">Does not understand the <b>condition</b>.</div><div class="x" id="x3">✕</div></div>
+    <div class="win abs tool" id="w4" style="left:920px"><div class="tk">AI CODING AGENT</div><div class="tt">More hacks, faster</div><div class="td">Temporary code is not tracked anywhere.</div><div class="x" id="x4">✕</div></div>
+
+    <div class="abs" id="quote" style="left:0;right:0;top:270px;text-align:center;font-size:46px;font-style:italic;font-weight:600;color:var(--ink2);opacity:0">"Temporary" is the most<br>permanent word in software.</div>
+    <svg class="abs" style="left:440px;top:430px" width="400" height="40" viewBox="0 0 400 40">
+      <g id="qPosts" opacity="0"><circle cx="10" cy="20" r="7" fill="#3a4252"/><circle cx="390" cy="20" r="7" fill="#3a4252"/></g>
+      <line id="qWire" x1="17" y1="20" x2="383" y2="20" stroke="#e0662b" stroke-width="5" stroke-linecap="round" stroke-dasharray="366" stroke-dashoffset="366"/>
+    </svg>
+  </div>
+
+  <!-- ===== S4: MCP ===== -->
+  <div class="scene" id="s4">
+    <div class="term abs" id="term" style="left:80px;top:96px;width:650px;height:540px;opacity:0">
+      <div class="tb"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:10px">Claude Code · ~/checkout-service</span></div>
+      <div style="padding:22px 26px">
+        <div class="tl" id="t1" style="opacity:1"><span style="color:#e8a27f">&gt;</span> <span id="t1v"></span></div>
+        <div class="tl" id="t2" style="color:#9aa2b1;margin-top:14px">Saya pasang retry sementara di login.ts,</div>
+        <div class="tl" id="t3" style="color:#9aa2b1">karena AUTH-9 (fix SDK) belum selesai.</div>
+        <div class="tl" id="t4" style="color:#e8a27f;margin-top:14px;opacity:1"></div>
+        <div class="tl" id="t5" style="color:#7fd1a1;margin-top:14px">✓ TW-04 armed · tercatat di Jira</div>
+      </div>
+    </div>
+    <div class="win abs" id="store" style="left:770px;top:96px;width:430px;height:540px;opacity:0">
+      <div class="bar" style="color:var(--ink);font-weight:700;font-size:14px">Tripwire · semua yang aktif</div>
+      <div class="entry" id="e1" style="top:66px">
+        <div style="display:flex;justify-content:space-between"><span class="id">TW-01</span><span class="pill p-arm">ARMED</span></div>
+        <div class="c">Hapus flag checkout_v1_fallback</div>
+        <div class="s">syarat PAY-12 = Done · dari komentar</div>
+      </div>
+      <div class="entry" id="e2" style="top:166px;border-color:var(--wire)">
+        <div style="display:flex;justify-content:space-between"><span class="id">TW-04</span><span class="pill p-arm">ARMED</span></div>
+        <div class="c">Hapus retry di login.ts</div>
+        <div class="s">syarat AUTH-9 = Done · dari <b style="color:var(--wire-deep)">Claude Code via MCP</b></div>
+      </div>
+      <div class="abs" style="left:24px;right:24px;top:286px">
+        <div class="skel" style="height:84px;border-radius:12px;opacity:.6"></div>
+      </div>
+    </div>
+    <div class="spark" id="pk"></div>
+  </div>
+
+  <!-- ===== S5/S6: BOARD + SNAP ===== -->
+  <div class="scene" id="s5">
+    <div id="board" class="abs" style="inset:0">
+      <div class="abs" style="left:120px;top:78px;font-size:20px;font-weight:700">Sprint board · Payments</div>
+      <div class="month" id="m5" style="left:900px;top:70px">Month <b id="m5v">June</b></div>
+      <div class="col" style="left:120px"><h4>TO DO</h4></div>
+      <div class="col" style="left:460px"><h4>IN PROGRESS</h4></div>
+      <div class="col" style="left:800px"><h4>DONE</h4></div>
+      <div class="kcard" style="left:136px;top:160px"><div class="k">PAY-14</div><div class="t">Partial refund</div></div>
+      <div class="kcard" style="left:136px;top:256px"><div class="k">PAY-15</div><div class="t">Invoice PDF</div></div>
+      <div class="kcard" style="left:476px;top:256px"><div class="k">PAY-13</div><div class="t">Retry webhook</div></div>
+      <div class="kcard" style="left:816px;top:160px"><div class="k">PAY-9</div><div class="t">Transaction audit log</div></div>
+      <div class="kcard" id="card12" style="left:476px;top:160px;z-index:5"><div class="k">PAY-12 <span class="pill p-prog" id="c12s" style="font-size:10px;padding:2px 7px;margin-left:6px">IN PROGRESS</span></div><div class="t">Migrate checkout to SDK v2</div></div>
+    </div>
+    <svg class="abs" style="inset:0;pointer-events:none" width="1280" height="720" viewBox="0 0 1280 720">
+      <rect x="132" y="560" width="16" height="130" rx="4" fill="#3a4252"/>
+      <rect x="1132" y="560" width="16" height="130" rx="4" fill="#3a4252"/>
+      <g id="glow" opacity="0"><line x1="148" y1="600" x2="1132" y2="600" stroke="#f3a47c" stroke-width="16" stroke-linecap="round" opacity=".45"/></g>
+      <line id="wl" x1="148" y1="600" x2="640" y2="600" stroke="#e0662b" stroke-width="5" stroke-linecap="round"/>
+      <line id="wr" x1="640" y1="600" x2="1132" y2="600" stroke="#e0662b" stroke-width="5" stroke-linecap="round"/>
+      <g id="wtag" font-size="16" font-weight="700">
+        <rect x="520" y="582" width="240" height="36" rx="18" fill="#fff" stroke="#e0662b" stroke-width="1.5"/>
+        <text x="640" y="606" text-anchor="middle" fill="#a8441a">TW-01 · PAY-12 = Done</text>
+      </g>
+      <g id="sparks" opacity="0" stroke="#e0662b" stroke-width="3" stroke-linecap="round">
+        <line class="sk" x1="640" y1="600" x2="640" y2="600"/><line class="sk" x1="640" y1="600" x2="640" y2="600"/>
+        <line class="sk" x1="640" y1="600" x2="640" y2="600"/><line class="sk" x1="640" y1="600" x2="640" y2="600"/>
+        <line class="sk" x1="640" y1="600" x2="640" y2="600"/><line class="sk" x1="640" y1="600" x2="640" y2="600"/>
+        <line class="sk" x1="640" y1="600" x2="640" y2="600"/><line class="sk" x1="640" y1="600" x2="640" y2="600"/>
+      </g>
+      <g transform="translate(1140,478)">
+        <circle id="ring1" cx="0" cy="38" r="30" fill="none" stroke="#e0662b" stroke-width="3" opacity="0"/>
+        <circle id="ring2" cx="0" cy="38" r="30" fill="none" stroke="#e0662b" stroke-width="3" opacity="0"/>
+        <g id="bell5">
+          <path d="M0 6 C -20 8,-22 42,-27 62 L 27 62 C 22 42,20 8,0 6 Z" fill="#e0662b"/>
+          <rect x="-5" y="-4" width="10" height="12" rx="3" fill="#a8441a"/>
+          <circle cx="0" cy="69" r="7" fill="#a8441a"/>
+        </g>
+      </g>
+    </svg>
+    <div class="spark" id="pulse"></div>
+    <div class="abs" id="flash" style="inset:0;background:#e0662b;opacity:0;pointer-events:none"></div>
+
+    <div class="win abs" id="ticket" style="left:340px;top:96px;width:600px;height:500px;opacity:0;z-index:20;box-shadow:0 30px 80px -20px rgba(29,35,48,.55)">
+      <div class="bar" style="justify-content:space-between"><span style="display:flex;gap:7px;align-items:center"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:10px">New ticket · created by Tripwire</span></span><span class="pill p-wire" id="firedPill" style="opacity:0">FIRED</span></div>
+      <div style="padding:22px 30px">
+        <div style="font-size:13px;font-weight:700;color:var(--muted)">PAY-58</div>
+        <div style="font-size:26px;font-weight:700;margin-top:4px">Remove flag checkout_v1_fallback</div>
+        <div id="tk1" style="display:flex;gap:12px;align-items:flex-start;margin-top:22px;opacity:0">
+          <div class="avatar" style="background:var(--ink)"><svg width="18" height="12" viewBox="0 0 60 22"><path d="M2 11 L58 11" stroke="#e0662b" stroke-width="6" stroke-linecap="round"/></svg></div>
+          <div style="font-size:17px;line-height:1.5"><b style="color:var(--armed)">@Dina Prasetyo</b> the condition of your March promise is met: <b>PAY-12</b> is now <b>Done</b>.</div>
+        </div>
+        <div id="tk2" style="margin-top:18px;border-left:4px solid var(--wire);background:#fbf7f3;padding:12px 16px;border-radius:0 10px 10px 0;opacity:0">
+          <div style="font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.06em">ORIGINAL QUOTE · PAY-7 · 12 MAR</div>
+          <div style="font-size:17px;font-style:italic;margin-top:6px;color:var(--ink2)">"Using a feature flag for now. Remove it once PAY-12 is done."</div>
+        </div>
+        <div id="tk3" style="display:flex;gap:10px;margin-top:20px;opacity:0">
+          <span class="pill p-grey">↳ source: PAY-7</span><span class="pill p-arm">trigger: PAY-12 → Done</span><span class="pill p-grey">assignee: Dina</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== S7: OUTRO ===== -->
+  <div class="scene" id="s7">
+    <svg class="abs" style="left:440px;top:150px" width="400" height="60" viewBox="0 0 400 60">
+      <circle cx="10" cy="30" r="8" fill="#3a4252"/><circle cx="390" cy="30" r="8" fill="#3a4252"/>
+      <line id="s7w" x1="18" y1="30" x2="382" y2="30" stroke="#e0662b" stroke-width="5" stroke-linecap="round" stroke-dasharray="364" stroke-dashoffset="364"/>
+    </svg>
+    <div class="abs" id="s7a" style="left:0;right:0;top:240px;text-align:center;font-size:50px;font-weight:800;letter-spacing:-.02em;opacity:0">Promises of "later" now have an alarm.</div>
+    <div class="abs" id="s7b" style="left:0;right:0;top:318px;text-align:center;font-size:22px;color:var(--ink2);opacity:0"><b style="color:var(--wire)">Tripwire</b> · a Forge app for Jira</div>
+    <div class="abs" style="left:0;right:0;top:400px;display:flex;justify-content:center;gap:18px">
+      <div class="win" id="o1" style="width:250px;padding:18px 20px;opacity:0"><div class="pill p-grey">1 · DETECT</div><div style="margin-top:10px;font-size:16px;font-weight:600">AI reads conditional promises in comments</div></div>
+      <div class="win" id="o2" style="width:250px;padding:18px 20px;opacity:0"><div class="pill p-arm">2 · ARM</div><div style="margin-top:10px;font-size:16px;font-weight:600">A human or an AI agent arms it</div></div>
+      <div class="win" id="o3" style="width:250px;padding:18px 20px;opacity:0"><div class="pill p-wire">3 · FIRE</div><div style="margin-top:10px;font-size:16px;font-weight:600">A real Jira event rings the alarm</div></div>
+    </div>
+    <div class="abs" id="s7c" style="left:0;right:0;top:600px;text-align:center;font-size:15px;color:var(--muted);letter-spacing:.08em;opacity:0">CODEGEIST 2026 · APPS FOR SOFTWARE TEAMS · BEST APP WITH ATLASSIAN MCP</div>
+  </div>
+</template>
+
+<script>
+const $ = id => document.getElementById(id);
+const stage = $('stage'), tpl = $('tpl');
+// HOLDS: [at, extraSeconds] pauses inserted so narration fits; everything after `at` shifts later
+const HOLDS = [[15.4, 19.5], [34.0, -18.5], [37.6, 0.8]];
+const T = t => t + HOLDS.filter(([h]) => h <= t).reduce((s, [, e]) => s + e, 0);
+const DUR = T(55);
+
+// ---------- easing ----------
+const E = {
+  lin: p => p,
+  out: p => 1 - Math.pow(1 - p, 3),
+  inout: p => p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2,
+  back: p => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3*Math.pow(p-1,3) + c1*Math.pow(p-1,2); },
+  in: p => p*p*p
+};
+const lerp = (a,b,p) => a + (b-a)*p;
+
+// ---------- timeline engine (clock-driven so pause/seek are exact) ----------
+const items = [];
+const tw = (t, d, fn, ease = E.inout) => items.push({ t: T(t), d, fn, ease });
+const at = (t, fn) => items.push({ t: T(t), d: 0, fn, ease: E.lin });
+
+function apply(now) {
+  for (const it of items) {
+    if (now < it.t) continue;
+    if (it.d === 0) { if (!it.fin) { it.fn(1); it.fin = true; } continue; }
+    const p = Math.min(1, (now - it.t) / it.d);
+    if (p < 1 || !it.fin) it.fn(it.ease(p));
+    if (p >= 1) it.fin = true;
+  }
+}
+function reset() { stage.innerHTML = tpl.innerHTML; items.forEach(i => i.fin = false); }
+
+// ---------- helpers ----------
+const op = (id, a, b) => p => { $(id).style.opacity = lerp(a, b, p); };
+const rise = (id, dy = 24) => p => { const e = $(id); e.style.opacity = p; e.style.transform = `translateY(${(1-p)*dy}px)`; };
+const pop = id => p => { const e = $(id); e.style.opacity = Math.min(1, p*1.6); e.style.transform = `scale(${lerp(.82, 1, p)})`; };
+function scene(t, from, to) {
+  tw(t, .7, p => { if (from) $(from).style.opacity = 1 - p; $(to).style.opacity = p; });
+}
+function cap(t, text) {
+  tw(t, .25, p => { $('cap').style.opacity = Math.min(+$('cap').style.opacity || 0, 1 - p); });
+  at(t + .25, () => { $('cap').textContent = text; });
+  tw(t + .25, .35, p => { const c = $('cap'); c.style.opacity = p; c.style.transform = `translateX(-50%) translateY(${(1-p)*-8}px)`; }, E.out);
+}
+function capOff(t) { tw(t, .3, p => { $('cap').style.opacity = 1 - p; }); }
+function type(t, d, id, text) { tw(t, d, p => { $(id).textContent = text.slice(0, Math.round(p * text.length)); }, E.lin); }
+function ticker(t, step, id, list) {
+  list.forEach((m, i) => {
+    if (i === 0) return;
+    const s = t + (i-1)*step;
+    tw(s, .18, p => { const e = $(id); e.style.opacity = 1 - p; e.style.transform = `translateY(${-p*10}px)`; }, E.in);
+    at(s + .18, () => { $(id).textContent = m; });
+    tw(s + .18, .25, p => { const e = $(id); e.style.opacity = p; e.style.transform = `translateY(${(1-p)*10}px)`; }, E.out);
+  });
+}
+function fly(id, t, d, x0, y0, x1, y1, lift = 120) {
+  tw(t, d, p => {
+    const e = $(id), cx = (x0 + x1)/2, cy = Math.min(y0, y1) - lift;
+    const x = (1-p)*(1-p)*x0 + 2*(1-p)*p*cx + p*p*x1;
+    const y = (1-p)*(1-p)*y0 + 2*(1-p)*p*cy + p*p*y1;
+    e.style.left = x + 'px'; e.style.top = y + 'px';
+    e.style.opacity = p < .1 ? p*10 : (p > .9 ? (1-p)*10 : 1);
+  });
+}
+
+// =================== SCRIPT ===================
+// S1 · title (0–6)
+scene(0, null, 's1');
+tw(.3, .7, p => { ['s1-p1','s1-p2'].forEach(id => $(id).setAttribute('transform', `translate(0 ${(1-p)*40})`)); }, E.back);
+tw(1.0, 1.6, p => { $('s1-wire').setAttribute('stroke-dashoffset', 648*(1-p)); });
+tw(1.8, 1.0, rise('s1-title', 30), E.out);
+tw(2.6, .8, rise('s1-sub', 16), E.out);
+tw(3.2, .6, op('s1-tags', 0, 1));
+tw(3.6, .4, op('s1-bell', 0, 1));
+tw(4.0, 1.4, p => { $('s1-bellr').setAttribute('transform', `rotate(${Math.sin(p*Math.PI*6)*14*(1-p)} 0 0)`); }, E.lin);
+
+// S2 · problem (6–15)
+scene(5.6, 's1', 's2');
+cap(6.0, 'March · a developer writes a promise in a comment');
+tw(6.3, .7, rise('issue', 30), E.out);
+tw(6.6, .5, op('m2', 0, 1));
+tw(7.1, .4, op('cDina', 0, 1));
+type(7.4, 3.0, 'cText', 'Using a feature flag for now. Remove it once PAY-12 is done.');
+cap(10.8, 'Then other work piles up…');
+ticker(11.0, .8, 'm2v', ['March', 'April', 'May', 'June']);
+['f1','f2','f3'].forEach((f, i) => tw(11.2 + i*.8, .55, p => { const e = $(f); e.style.height = (p*64) + 'px'; e.style.opacity = p; }, E.out));
+tw(11.2, 2.4, p => { const e = $('cDina'); e.style.opacity = lerp(1, .32, p); e.style.filter = `blur(${p*1.6}px)`; });
+cap(14.0, 'The promise sinks. When PAY-12 is done, nobody remembers.');
+
+// S2b · why it gets lost (raw time, plays inside the 15.4s hold)
+const twA = (t, d, fn, ease = E.inout) => items.push({ t, d, fn, ease });
+const atA = (t, fn) => items.push({ t, d: 0, fn, ease: E.lin });
+function capA(t, text) {
+  twA(t, .25, p => { $('cap').style.opacity = Math.min(+$('cap').style.opacity || 0, 1 - p); });
+  atA(t + .25, () => { $('cap').textContent = text; });
+  twA(t + .25, .35, p => { const c = $('cap'); c.style.opacity = p; c.style.transform = `translateX(-50%) translateY(${(1-p)*-8}px)`; }, E.out);
+}
+const dotPop = id => p => { const g = $(id); g.style.opacity = Math.min(1, p*2); const c = g.querySelector('circle'); g.setAttribute('transform', `translate(${c.getAttribute('cx')} 330) scale(${E.back(p)}) translate(${-c.getAttribute('cx')} -330)`); };
+twA(15.4, .7, p => { $('s2').style.opacity = 1 - p; $('sP').style.opacity = p; });
+capA(15.6, 'Why do promises like this get lost?');
+twA(15.9, 1.2, p => { $('tlLine').setAttribute('stroke-dashoffset', 1050*(1-p)); });
+twA(17.0, .2, op('tlHead', 0, 1));
+twA(16.5, .5, dotPop('d1'), E.lin); twA(16.6, .4, op('l1', 0, 1)); twA(16.7, .5, rise('k1', 14), E.out);
+twA(17.3, .5, dotPop('d2'), E.lin); twA(17.4, .4, op('l2', 0, 1)); twA(17.5, .5, rise('k2', 14), E.out);
+twA(18.4, .5, dotPop('d3'), E.lin); twA(18.5, .4, op('l3', 0, 1)); twA(18.7, .5, rise('k3', 14), E.out);
+twA(19.7, .5, pop('q3'), E.back);
+twA(20.2, 1.4, p => { $('q3').style.transform = `translateY(${Math.sin(p*Math.PI*2)*-5}px)`; }, E.lin);
+twA(22.2, .5, dotPop('d4'), E.lin); twA(22.3, .4, op('l4', 0, 1));
+[0, .5].forEach(o => twA(22.4 + o, 1.0, p => { const r = $('d4ring'); r.setAttribute('r', 15 + p*34); r.style.opacity = (1-p)*.9; }, E.out));
+twA(22.5, .5, rise('k4', 14), E.out);
+twA(23.0, .5, p => { $('k4').style.transform = `translateX(${Math.sin(p*Math.PI*6)*6*(1-p)}px)`; }, E.lin);
+twA(23.4, .2, op('tlArc', 0, 1));
+twA(23.4, 1.0, p => { $('tlArc').setAttribute('stroke-dasharray', `7 7`); $('tlArc').style.clipPath = `inset(0 ${(1-p)*100}% 0 0)`; });
+twA(24.2, .5, rise('arcL', 10), E.out);
+capA(25.4, 'Existing tools know dates, not events');
+twA(25.6, .6, p => { const g = $('tlGroup'); g.style.opacity = 1 - p; g.style.transform = `translateY(${-p*30}px)`; });
+twA(25.9, .5, rise('whyH', 14), E.out);
+['w1','w2','w3','w4'].forEach((w, i) => {
+  twA(26.1 + i*.5, .6, rise(w, 40), E.out);
+  twA(26.5 + i*.5, .35, p => { const x = $('x' + (i+1)); x.style.opacity = p; x.style.transform = `scale(${lerp(1.8, 1, E.back(p))}) rotate(${(1-p)*-30}deg)`; }, E.lin);
+});
+twA(29.9, .5, p => { ['whyH','w1','w2','w3','w4'].forEach(id => { $(id).style.opacity = 1 - p; }); });
+twA(29.9, .3, p => { $('cap').style.opacity = Math.min(+$('cap').style.opacity || 0, 1 - p); });
+twA(30.3, .8, rise('quote', 24), E.out);
+twA(30.9, .3, op('qPosts', 0, 1));
+twA(31.0, 1.1, p => { $('qWire').setAttribute('stroke-dashoffset', 366*(1-p)); });
+twA(34.2, .7, p => { $('sP').style.opacity = 1 - p; $('s5').style.opacity = p; });
+
+// S5 · event (34–41)
+cap(34.4, 'Months later…');
+ticker(34.6, .7, 'm5v', ['June', 'July']);
+cap(35.9, 'PAY-12 is done');
+tw(36.2, 1.3, p => {
+  const c = $('card12');
+  c.style.left = lerp(476, 816, p) + 'px'; c.style.top = lerp(160, 256, p) + 'px';
+  const lift = Math.sin(p*Math.PI);
+  c.style.transform = `rotate(${lift*3}deg) scale(${1 + lift*.05})`;
+  c.style.boxShadow = `0 ${4 + lift*24}px ${10 + lift*30}px -10px rgba(29,35,48,${.15 + lift*.25})`;
+}, E.inout);
+at(37.4, () => { const s = $('c12s'); s.textContent = 'DONE'; s.className = 'pill p-ok'; });
+tw(37.4, .35, p => { $('c12s').style.transform = `scale(${lerp(1.4, 1, p)})`; }, E.back);
+fly('pulse', 37.6, .75, 960, 340, 640, 600, 20);
+tw(38.3, .5, op('glow', 0, 1));
+tw(38.3, .6, p => { ['wl','wr'].forEach(id => $(id).setAttribute('stroke-width', lerp(5, 7, p))); });
+
+// S6 · snap (38.9–47)
+tw(38.9, .5, op('flash', .28, 0), E.out);
+tw(38.9, .2, op('glow', 1, 0));
+// halves whip down and swing, damped, like a cut wire hanging from its posts
+tw(38.9, 1.6, p => {
+  const a = 78 * (1 - Math.exp(-6*p) * Math.cos(p*14));
+  $('wl').setAttribute('transform', `rotate(${a} 148 600)`);
+  $('wr').setAttribute('transform', `rotate(${-a} 1132 600)`);
+}, E.lin);
+tw(38.9, .8, p => {
+  const g = $('wtag'); g.setAttribute('transform', `translate(0 ${p*110}) rotate(${p*14} 640 600)`); g.style.opacity = 1 - p;
+}, E.in);
+tw(38.9, .7, p => {
+  const sp = $('sparks'); sp.style.opacity = p < .7 ? 1 : (1-p)/.3;
+  [...sp.querySelectorAll('.sk')].forEach((l, i) => {
+    const a = i/8*Math.PI*2, r0 = 10 + p*40, r1 = 22 + p*70;
+    l.setAttribute('x1', 640 + Math.cos(a)*r0); l.setAttribute('y1', 600 + Math.sin(a)*r0);
+    l.setAttribute('x2', 640 + Math.cos(a)*r1); l.setAttribute('y2', 600 + Math.sin(a)*r1);
+  });
+}, E.out);
+cap(39.1, 'The wire snaps. The alarm rings.');
+tw(39.0, 1.8, p => { $('bell5').setAttribute('transform', `rotate(${Math.sin(p*Math.PI*8)*20*(1-p)} 0 0)`); }, E.lin);
+['ring1','ring2'].forEach((r, i) => tw(39.0 + i*.35, 1.0, p => { const c = $(r); c.setAttribute('r', 30 + p*60); c.style.opacity = (1-p)*.9; }, E.out));
+tw(40.8, .6, op('board', 1, .3));
+tw(40.9, .8, p => { const t = $('ticket'); t.style.opacity = p; t.style.transform = `translateY(${(1-p)*60}px) scale(${lerp(.96, 1, p)})`; }, E.out);
+tw(41.6, .45, pop('firedPill'), E.back);
+tw(41.9, .5, rise('tk1', 12), E.out);
+tw(42.4, .5, rise('tk2', 12), E.out);
+tw(42.9, .5, rise('tk3', 12), E.out);
+cap(43.4, 'A follow-up ticket, with the context from March');
+
+// S7 · outro (47–55)
+capOff(46.8);
+scene(47.0, 's5', 's7');
+tw(47.6, 1.0, p => { $('s7w').setAttribute('stroke-dashoffset', 364*(1-p)); });
+tw(48.1, .8, rise('s7a', 24), E.out);
+tw(48.8, .6, rise('s7b', 14), E.out);
+['o1','o2','o3'].forEach((o, i) => tw(49.4 + i*.25, .6, rise(o, 24), E.out));
+tw(50.8, .6, op('s7c', 0, 1));
+
+// ---------- playback ----------
+let now = 0, playing = true, last = performance.now();
+const qs = new URLSearchParams(location.search);
+if (qs.has('t')) { now = +qs.get('t'); playing = false; }
+if (qs.has('render')) { playing = false; $('ctrl').style.display = 'none'; document.body.style.background = 'transparent'; }
+if (matchMedia('(prefers-reduced-motion: reduce)').matches && !qs.has('t')) { now = 45; playing = false; }
+
+function render() { reset(); apply(now); }
+function frame(ts) {
+  const dt = (ts - last) / 1000; last = ts;
+  if (playing) {
+    now += dt;
+    if (now >= DUR) { now = 0; reset(); }
+    apply(now);
+  }
+  $('fill').style.width = (now / DUR * 100) + '%';
+  $('tc').textContent = now.toFixed(1) + 's';
+  requestAnimationFrame(frame);
+}
+$('bPlay').onclick = () => { playing = !playing; $('bPlay').textContent = playing ? 'Pause' : 'Play'; };
+$('bRestart').onclick = () => { now = 0; render(); playing = true; $('bPlay').textContent = 'Pause'; };
+$('prog').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); now = (e.clientX - r.left) / r.width * DUR; render(); };
+document.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); $('bPlay').click(); } });
+window.seek = t => { now = t; playing = false; $('bPlay').textContent = 'Play'; render(); };
+
+function fit() { if (qs.has('render')) return; const s = Math.min(innerWidth / 1280, innerHeight / 776); $('wrap').style.transform = `scale(${s})`; }
+addEventListener('resize', fit); fit();
+render();
+if (!playing) $('bPlay').textContent = 'Play';
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
