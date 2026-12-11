@@ -25,13 +25,13 @@ const brief = (tw) => ({
 });
 
 /** Turns the arm inputs into exactly one condition, or an error string. */
-async function parseCondition({ issueKey, watchKey, version, date }) {
+export async function parseCondition({ issueKey, watchKey, version, date }) {
   const given = [watchKey, version, date].filter((v) => v?.trim?.());
   if (given.length !== 1) return { error: 'Give exactly one of watchKey, version or date.' };
   if (watchKey) {
     const err = await checkKey('watchKey', watchKey);
     if (err) return { error: err };
-    if (watchKey === issueKey) return { error: 'issueKey and watchKey must differ.' };
+    if (watchKey === issueKey) return { error: 'A promise cannot wait on its own issue: issueKey and watchKey must differ.' };
     return { cond: { watchKey } };
   }
   if (version) return { cond: { watchVersion: version.trim().slice(0, 50) } };
@@ -91,4 +91,23 @@ export async function mcpCheck(payload) {
     armedTripwiresWatchingIt: watching,
     note: watching.length ? 'Closing this issue will create follow-up tickets for these promises.' : 'No promises depend on this issue.',
   };
+}
+
+/** tripwire-disarm: cancel a tripwire that is no longer needed, e.g. the hack is already gone. */
+export async function mcpDisarm(payload, context) {
+  const { id, reason } = payload;
+  const found = typeof id === 'string' ? await getTripwire(id) : null;
+  // Same answer for "missing" and "hidden", so ids cannot be probed.
+  const [tw] = found ? await filterVisible([found]) : [];
+  if (!tw) return { ok: false, error: `No tripwire with id "${id}". Use tripwire-list to find ids.` };
+  if (!['DETECTED', 'ARMED'].includes(tw.state)) return { ok: false, error: `This tripwire is ${tw.state} and cannot be disarmed.` };
+  if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) {
+    return { ok: false, error: `You need permission to comment and create issues in ${tw.sourceKey}'s project.` };
+  }
+  const why = reason?.replace(/\s+/g, ' ').trim().slice(0, 200);
+  const dismissed = { ...found, state: 'DISMISSED', dismissedBy: accountIdOf(context), dismissReason: why || 'Disarmed by an AI agent' };
+  await saveTripwire(dismissed);
+  // Leave a trace for humans. Only the condition is repeated, not the promise text.
+  await addComment(tw.sourceKey, `Tripwire disarmed by an AI agent: it will no longer fire when ${conditionText(tw)}.${why ? ` Reason: ${why}` : ''}`);
+  return { ok: true, tripwire: brief({ ...tw, state: 'DISMISSED' }) };
 }

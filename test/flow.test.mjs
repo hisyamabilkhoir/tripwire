@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 const { handler } = await import('../src/resolver.js');
 const { onIssueUpdated, onIssueDeleted, onCommentDeleted, onVersionReleased, onSchedule } = await import('../src/triggers.js');
-const { mcpArm, mcpCheck } = await import('../src/mcp.js');
+const { mcpArm, mcpCheck, mcpDisarm } = await import('../src/mcp.js');
 const { getTripwire, saveTripwire, listWatching } = await import('../src/store.js');
 const { HIDDEN } = await import('../src/jira.js');
 
@@ -391,4 +391,72 @@ test('mcp arm: records an ARMED tripwire and leaves a comment on the issue', asy
 test('mcp arm: rejects more than one condition', async () => {
   const res = await mcpArm({ issueKey: 'PLAT-7', watchKey: 'PLAT-12', date: '2999-01-01', task: 'x' }, {});
   assert.deepEqual(res, { ok: false, error: 'Give exactly one of watchKey, version or date.' });
+});
+
+// ---- edit before arm ----------------------------------------------------------------
+test('edit: changes the condition and task of a detected promise, quote stays verbatim', async () => {
+  const tw = await seed();
+  const result = await handler.update({ payload: { id: tw.id, version: ' v2.4 ', task: '  Remove   the flag ' }, context: panel('PLAT-7') });
+  assert.equal(result.watchKey, undefined);
+  assert.equal(result.watchVersion, 'v2.4');
+  assert.equal(result.task, 'Remove the flag');
+  assert.equal(result.quote, tw.quote);
+  assert.equal(result.state, 'DETECTED');
+  assert.deepEqual(await listWatching('PLAT-12'), []); // old index key removed
+});
+
+test('edit: watched issue key is normalised and must be visible', async () => {
+  const tw = await seed();
+  const ok = await handler.update({ payload: { id: tw.id, watchKey: ' plat-20 ', task: 'x' }, context: panel('PLAT-7') });
+  assert.equal(ok.watchKey, 'PLAT-20');
+  jira.hidden.add('PLAT-21');
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-21', task: 'x' }, context: panel('PLAT-7') }), /cannot view/);
+});
+
+test('edit: rejects bad input, other states and missing permission', async () => {
+  const tw = await seed();
+  const ctx = panel('PLAT-7');
+  await assert.rejects(handler.update({ payload: { id: tw.id, date: '2020-01-01', task: 'x' }, context: ctx }), /past/);
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-12', version: '2', task: 'x' }, context: ctx }), /exactly one/);
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-7', task: 'x' }, context: ctx }), /differ/);
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-12', task: '   ' }, context: ctx }), /follow-up/);
+  jira.canArm = false;
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-12', task: 'x' }, context: ctx }), /permission/);
+  jira.canArm = true;
+  await saveTripwire({ ...tw, state: 'ARMED' });
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-12', task: 'x' }, context: ctx }), /Only a detected/);
+});
+
+// ---- MCP disarm ------------------------------------------------------------------------
+test('mcp disarm: cancels an armed tripwire and leaves a comment without the promise text', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  const res = await mcpDisarm({ id: tw.id, reason: 'cache removed in PR 42' }, { principal: { accountId: 'agent-user' } });
+  assert.equal(res.ok, true);
+  const after = await getTripwire(tw.id);
+  assert.equal(after.state, 'DISMISSED');
+  assert.equal(after.dismissedBy, 'agent-user');
+  assert.equal(after.dismissReason, 'cache removed in PR 42');
+  const text = textOf(jira.comments[0].body);
+  assert.match(text, /will no longer fire when PLAT-12 is done/);
+  assert.doesNotMatch(text, /Remove the flag/);
+  jira.done.add('PLAT-12');
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  assert.equal(jira.created.length, 0);
+});
+
+test('mcp disarm: hidden or unknown ids look the same, fired ones are refused', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  jira.hidden.add('PLAT-7');
+  const hidden = await mcpDisarm({ id: tw.id }, {});
+  const unknown = await mcpDisarm({ id: 'nope' }, {});
+  assert.equal(hidden.ok, false);
+  assert.equal(hidden.error, `No tripwire with id "${tw.id}". Use tripwire-list to find ids.`);
+  assert.match(unknown.error, /No tripwire with id "nope"/);
+  jira.hidden.clear();
+  await saveTripwire({ ...tw, state: 'FIRED' });
+  assert.match((await mcpDisarm({ id: tw.id }, {})).error, /FIRED/);
+  jira.canArm = false;
+  await saveTripwire({ ...tw, state: 'ARMED' });
+  assert.match((await mcpDisarm({ id: tw.id }, {})).error, /permission/);
+  assert.equal((await getTripwire(tw.id)).state, 'ARMED');
 });

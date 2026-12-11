@@ -2,7 +2,7 @@
 import Resolver from '@forge/resolver';
 import { getTripwire, saveTripwire, listTripwires, listWatching, listWrittenOn } from './store';
 import { isMet, userCanSee, userHas, filterVisible } from './jira';
-import { ARM_PERMISSIONS } from './mcp';
+import { ARM_PERMISSIONS, parseCondition } from './mcp';
 import { fire } from './triggers';
 
 const resolver = new Resolver();
@@ -39,6 +39,25 @@ resolver.define('arm', async ({ payload, context }) => {
   await saveTripwire(armed);
   if (await isMet(armed)) await fire(armed);
   return getTripwire(tw.id);
+});
+
+/**
+ * Human corrects a detection before arming it: the condition and/or the task.
+ * The quote stays verbatim, it is what the person actually wrote.
+ */
+resolver.define('update', async ({ payload, context }) => {
+  const tw = await loadForPanel(payload.id, context);
+  if (tw.state !== 'DETECTED') throw new Error('Only a detected promise can be edited');
+  if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
+  const watchKey = payload.watchKey?.trim().toUpperCase() || undefined;
+  const { cond, error } = await parseCondition({ issueKey: tw.sourceKey, watchKey, version: payload.version, date: payload.date });
+  if (error) throw new Error(error);
+  const task = payload.task?.replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!task) throw new Error('Describe what the follow-up ticket should do');
+  const { watchKey: _w, watchVersion: _v, watchDate: _d, ...rest } = tw;
+  const updated = { ...rest, ...cond, task, editedBy: context.accountId, editedAt: Date.now() };
+  await saveTripwire(updated);
+  return updated;
 });
 
 resolver.define('dismiss', async ({ payload, context }) => {

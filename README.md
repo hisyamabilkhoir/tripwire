@@ -16,7 +16,7 @@ Built for [Atlassian Codegeist 2026](https://codegeist2026.devpost.com/) on Forg
 ## How it works: detect, arm, fire
 
 1. **Detect.** When someone comments on an issue, Tripwire reads the comment and looks for a conditional promise. It shows each one in the **Tripwire** issue panel as `DETECTED`, with the original sentence and the task.
-2. **Arm.** A person reviews the promise and presses **Arm**. Nothing is tracked without a human decision. An armed tripwire can be disarmed again.
+2. **Arm.** A person reviews the promise and presses **Arm**. If the detection got the condition or the task wrong, **Edit** corrects it first. Nothing is tracked without a human decision. An armed tripwire can be disarmed again.
 3. **Fire.** When the condition happens, Tripwire creates a follow-up Task in the same project. The task quotes the original promise, and Tripwire @mentions its author on the source issue.
 
 A tripwire waits for exactly one of three conditions:
@@ -39,12 +39,14 @@ After version 3.0 is released, one has fired and created its follow-up ticket:
 
 ## Where it lives in Jira
 
-- **Issue panel**: the promises on this issue, with Arm, Dismiss and Disarm buttons.
+- **Issue panel**: the promises on this issue, with Arm, Edit, Dismiss and Disarm buttons.
 - **Global page** (Apps → Tripwire): every tripwire on the site with its state, condition and follow-up ticket.
 - **Rovo MCP server**: AI coding agents (for example Claude Code) can work with tripwires while they write code.
   - `tripwire-arm` records a temporary hack the moment the agent adds it.
   - `tripwire-list` lists tripwires by issue or state.
   - `tripwire-check` shows which promises will fire before an issue is finished.
+  - `tripwire-disarm` cancels a tripwire once the hack is gone, and says so in a comment on the issue.
+- **Rovo agent** "Tripwire": ask Rovo in Jira "what fires when I finish this issue?" or "which promises are still armed?". It uses the same four actions.
 
 ![Global page listing all tripwires on the site](docs/screenshots/global-page.png)
 
@@ -67,7 +69,7 @@ To keep this cheap and safe:
 - Scopes: `read:jira-work`, `write:jira-work`, `storage:app`. No egress.
 - The panel and global page only show tripwires whose source and watched issues the current user can see.
 - A promise whose comment the viewer cannot read (deleted, or restricted to a role or group) is shown without its text. Restricted comments are never scanned in the first place.
-- Arm, Dismiss and Disarm require permission to comment and create issues in the project.
+- Arm, Edit, Dismiss and Disarm, in the UI and through MCP or Rovo, require permission to comment and create issues in the project.
 - The follow-up ticket keeps the source issue's issue security level. If the app cannot set it, or the comment was deleted or restricted since, the ticket is created without the promise text.
 - Deleting a comment removes its unarmed promises and the text of armed ones. Deleting a source issue removes its tripwires.
 - Data stays in Forge storage on the customer's site. See [PRIVACY.md](PRIVACY.md).
@@ -87,15 +89,15 @@ To keep this cheap and safe:
 ## Project layout
 
 ```
-manifest.yml          Forge modules: issue panel, global page, triggers, scheduled trigger, Rovo MCP actions
+manifest.yml          Forge modules: issue panel, global page, triggers, scheduled trigger, Rovo MCP server, Rovo agent
 src/triggers.js       Event handlers: comment -> DETECTED, issue done / version released / date -> FIRED
 src/extract.js        Forge LLM extraction with keyword fallback
 src/detect.js         Keyword parser, ADF-to-text, LLM result validation
 src/condition.js      Condition helpers shared by backend and UI
 src/jira.js           Jira REST calls: permissions, follow-up ticket, mention comment
 src/store.js          Forge KVS storage for tripwire records
-src/resolver.js       UI actions: list, arm, dismiss, disarm
-src/mcp.js            Rovo MCP tools: arm, list, check
+src/resolver.js       UI actions: list, edit, arm, dismiss, disarm
+src/mcp.js            Rovo MCP and Rovo agent actions: arm, list, check, disarm
 src/frontend/         UI Kit issue panel and global page
 test/                 Unit and flow tests with in-memory Forge fakes (npm test)
 docs/                 Motion intro for the demo video

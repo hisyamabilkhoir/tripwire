@@ -52,6 +52,41 @@ modules:
         - tripwire-arm
         - tripwire-list
         - tripwire-check
+        - tripwire-disarm
+  rovo:agent:
+    - key: tripwire-agent
+      name: Tripwire
+      description: >-
+        Tracks conditional promises and temporary hacks in Jira: what waits for an issue,
+        what fires when it is done, and arming or disarming tripwires.
+      prompt: >-
+        You are Tripwire, an assistant for conditional promises in Jira. A tripwire is a
+        promise such as "remove the feature flag once PAY-12 is done": it waits for one
+        condition (another issue reaching Done, a version being released, or a date) and
+        then creates a follow-up ticket.
+
+        When the user asks what depends on an issue, or what happens if they finish it,
+        call tripwire-check with that issue key. To list tripwires, call tripwire-list,
+        optionally with an issue key or a state (DETECTED, ARMED, FIRED). When the user
+        mentions "this issue", use the issue key from the current context.
+
+        To arm a tripwire, call tripwire-arm with the issue that holds the temporary hack,
+        exactly one condition (watchKey, version or date in YYYY-MM-DD) and a short task.
+        Ask for anything missing instead of guessing. To cancel one, call tripwire-disarm
+        with its id from tripwire-list; confirm with the user first, because disarming
+        means the follow-up ticket will never be created.
+
+        Keep answers short. Show issue keys, the condition and the state for each tripwire.
+        If an action returns ok false, explain the error in plain words.
+      conversationStarters:
+        - What fires when I finish this issue?
+        - Which promises are still armed?
+        - Arm a tripwire for a temporary hack
+      actions:
+        - tripwire-check
+        - tripwire-list
+        - tripwire-arm
+        - tripwire-disarm
   action:
     - key: tripwire-arm
       name: Arm a tripwire
@@ -115,6 +150,24 @@ modules:
           type: string
           required: true
           description: Jira key of the issue you are about to finish, e.g. PAY-12
+    - key: tripwire-disarm
+      name: Disarm a tripwire
+      function: mcp-disarm
+      actionVerb: UPDATE
+      description: >-
+        Cancel a detected or armed tripwire that is no longer needed, for example because the
+        temporary hack was already removed. Its follow-up ticket will then never be created.
+      inputs:
+        id:
+          title: Tripwire id
+          type: string
+          required: true
+          description: The id of the tripwire, as returned by tripwire-list or tripwire-check
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why it is no longer needed, e.g. "the cache was removed in PR 42"
   function:
     - key: mcp-arm
       handler: index.mcpArm
@@ -122,6 +175,8 @@ modules:
       handler: index.mcpList
     - key: mcp-check
       handler: index.mcpCheck
+    - key: mcp-disarm
+      handler: index.mcpDisarm
     - key: resolver
       handler: index.handler
     - key: on-comment
