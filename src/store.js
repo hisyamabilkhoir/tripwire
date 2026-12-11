@@ -11,6 +11,7 @@
 //   ownerAccountId,   // comment author, mentioned when it fires
 //   createdAt, armedAt, armedBy, firedAt, firedIssueKey,
 //   fireStartedAt,    // set while a fire attempt runs, so a stuck attempt can be retried
+//   remindedFor, remindedAt, // state a "still hanging" reminder was sent for (once per state)
 //   dismissReason     // why the app (not a person) dismissed it, if it did
 // }
 //

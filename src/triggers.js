@@ -11,6 +11,17 @@ import {
 // A fire attempt that has not finished after this long crashed or timed out.
 const STUCK_MS = 15 * 60 * 1000;
 
+// Reminders for promises that hang around: a detection nobody armed, or an armed
+// promise whose condition has not happened for a long time. Each gets one ping.
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const REMIND_AFTER = { DETECTED: 7 * DAY_MS, ARMED: 30 * DAY_MS };
+// The ping never repeats the promise or its condition: everyone who can see the
+// source issue reads it, and an edited condition may name an issue they cannot see.
+const REMIND_TEXT = {
+  DETECTED: 'Tripwire found a promise in your comment here a week ago and nobody has armed it yet. Open the Tripwire panel on this issue to arm it, or dismiss it if it no longer applies.',
+  ARMED: 'your promise here has been armed for 30 days and its condition has not happened yet. If it no longer applies, open the Tripwire panel on this issue and disarm it.',
+};
+
 /** avi:jira:commented:issue — record conditional promises as DETECTED. */
 export async function onComment(event) {
   const issueKey = event.issue.key;
@@ -157,6 +168,32 @@ export async function onSchedule() {
       if (await isMet(tw)) await fire(tw);
     } catch (err) {
       console.warn('Scheduled fire failed', tw.id, err.message);
+    }
+  }
+  await remindStale(all, now);
+}
+
+/**
+ * Pings the owner once per state for promises that hang around (see REMIND_AFTER).
+ * `remindedFor` records the state that was reminded, so arming a reminded detection
+ * makes it eligible again for the 30-day armed reminder.
+ */
+async function remindStale(all, now) {
+  const stale = all.filter((tw) => {
+    const since = tw.state === 'DETECTED' ? tw.createdAt : tw.state === 'ARMED' ? tw.armedAt : undefined;
+    return since && tw.remindedFor !== tw.state && tw.fireStartedAt === undefined
+      && now - since > REMIND_AFTER[tw.state];
+  });
+  for (const tw of stale) {
+    try {
+      // Re-read: a person may have armed, dismissed or fired it since the scan.
+      const current = await getTripwire(tw.id);
+      if (current?.state !== tw.state || current.remindedFor === tw.state) continue;
+      // Mark first: a missed ping is better than a ping repeated every hour.
+      await saveTripwire({ ...current, remindedFor: current.state, remindedAt: now });
+      await pingOwner(current, null, REMIND_TEXT[current.state]);
+    } catch (err) {
+      console.warn('Reminder failed', tw.id, err.message);
     }
   }
 }

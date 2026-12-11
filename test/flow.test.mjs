@@ -237,6 +237,44 @@ test('fire: a record left in FIRING by the old code is retried', async () => {
   assert.equal(jira.created.length, 1);
 });
 
+// ---- reminders for promises that hang around ---------------------------------------
+const DAY = 24 * 60 * 60 * 1000;
+const pingsOn = (key) => jira.comments.filter((c) => c.issueKey === key);
+const pingText = (c) => c.body.content[0].content.map((n) => n.text ?? '').join('');
+
+test('reminder: a detection left unarmed for a week pings its author once', async () => {
+  const fresh = await seed({ id: 'PLAT-7-100-1', createdAt: Date.now() - 2 * DAY });
+  const old = await seed({ createdAt: Date.now() - 8 * DAY });
+  await onSchedule();
+  await onSchedule(); // the next hourly run must not ping again
+  const pings = pingsOn('PLAT-7');
+  assert.equal(pings.length, 1);
+  assert.equal(pings[0].body.content[0].content[0].attrs.id, 'owner-1');
+  assert.match(pingText(pings[0]), /nobody has armed it/);
+  // The ping must not repeat the promise text or its condition.
+  assert.doesNotMatch(pingText(pings[0]), /Remove the flag|PLAT-12/);
+  assert.equal((await getTripwire(old.id)).remindedFor, 'DETECTED');
+  assert.equal((await getTripwire(fresh.id)).remindedFor, undefined);
+});
+
+test('reminder: an armed promise waiting 30 days pings once, even after a detection reminder', async () => {
+  const tw = await seed({ state: 'ARMED', createdAt: Date.now() - 40 * DAY, armedAt: Date.now() - 31 * DAY, remindedFor: 'DETECTED' });
+  await onSchedule();
+  await onSchedule();
+  const pings = pingsOn('PLAT-7');
+  assert.equal(pings.length, 1);
+  assert.match(pingText(pings[0]), /armed for 30 days/);
+  assert.equal((await getTripwire(tw.id)).remindedFor, 'ARMED');
+});
+
+test('reminder: armed for less than 30 days, fired or dismissed promises are left alone', async () => {
+  await seed({ id: 'PLAT-7-100-1', state: 'ARMED', armedAt: Date.now() - 5 * DAY });
+  await seed({ id: 'PLAT-7-100-2', state: 'FIRED', armedAt: Date.now() - 60 * DAY });
+  await seed({ id: 'PLAT-7-100-3', state: 'DISMISSED', createdAt: Date.now() - 60 * DAY });
+  await onSchedule();
+  assert.equal(jira.comments.length, 0);
+});
+
 test('fire: version release matches v-prefixed names in the same project only', async () => {
   const same = await seed({ state: 'ARMED', watchKey: undefined, watchVersion: 'v3.0' });
   const other = await seed({ id: 'OPS-1-5-0', sourceKey: 'OPS-1', state: 'ARMED', watchKey: undefined, watchVersion: '3.0' });

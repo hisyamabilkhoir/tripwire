@@ -19,6 +19,8 @@ Built for [Atlassian Codegeist 2026](https://codegeist2026.devpost.com/) on Forg
 2. **Arm.** A person reviews the promise and presses **Arm**. If the detection got the condition or the task wrong, **Edit** corrects it first. Nothing is tracked without a human decision. An armed tripwire can be disarmed again.
 3. **Fire.** When the condition happens, Tripwire creates a follow-up Task in the same project. The task quotes the original promise, is assigned to the person who made it, is linked to the source issue, and carries the label `tripwire` so `labels = tripwire` finds every follow-up. Tripwire also @mentions that person on the source issue.
 
+Promises do not quietly rot: a detection nobody armed for a week, and an armed promise still waiting after 30 days, each get one reminder that @mentions the author on the source issue.
+
 A tripwire waits for exactly one of three conditions:
 
 | Condition | Example comment | Fires on |
@@ -80,6 +82,7 @@ To keep this cheap and safe:
 - The ticket key is saved as soon as the ticket exists. A fire attempt that crashes or times out is retried by the hourly run without creating a second ticket.
 - When a watched issue moves to another project, its tripwires follow the new key. When it is deleted, armed tripwires are dismissed and their owners are told.
 - Index keys in storage let issue events and the issue panel read only their own tripwires.
+- Reminders are sent once per state (`remindedFor`), so the hourly run never repeats them. They never quote the promise or name its condition.
 
 ## Known limitations
 
