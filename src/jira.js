@@ -33,9 +33,12 @@ export async function filterVisible(tripwires, known = []) {
   const shown = tripwires.filter((tw) => visible.has(tw.sourceKey) && (!tw.watchKey || visible.has(tw.watchKey)));
   // A comment restricted or deleted after detection must not keep showing its text.
   // shortcut: one request per comment; cache per render if lists grow large.
-  return Promise.all(shown.map(async (tw) => (
-    !tw.commentId || (await userCanSeeComment(tw.sourceKey, tw.commentId)) ? tw : { ...tw, quote: HIDDEN, task: HIDDEN }
-  )));
+  return Promise.all(shown.map(redactComment));
+}
+
+/** Hides the quote and task when the current user cannot read the source comment. */
+export async function redactComment(tw) {
+  return !tw.commentId || (await userCanSeeComment(tw.sourceKey, tw.commentId)) ? tw : { ...tw, quote: HIDDEN, task: HIDDEN };
 }
 
 /** Shown in place of a promise whose comment the viewer cannot read. */

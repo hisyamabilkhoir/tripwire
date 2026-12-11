@@ -269,6 +269,18 @@ test('panel: a comment the viewer cannot read shows no text', async () => {
   assert.equal(tw.task, HIDDEN);
 });
 
+test('panel actions: a guessed id never returns or rewrites a restricted comment', async () => {
+  const tw = await seed();
+  jira.comment['100'] = 'restricted';
+  await assert.rejects(handler.update({ payload: { id: tw.id, watchKey: 'PLAT-12', task: 'x' }, context: panel('PLAT-7') }), /not found/);
+  assert.equal((await getTripwire(tw.id)).task, tw.task);
+  const armed = await handler.arm({ payload: { id: tw.id }, context: panel('PLAT-7') });
+  assert.equal(armed.quote, HIDDEN);
+  const dismissed = await handler.dismiss({ payload: { id: tw.id }, context: panel('PLAT-7') });
+  assert.equal(dismissed.quote, HIDDEN);
+  assert.equal(dismissed.state, 'DISMISSED');
+});
+
 test('panel: lists tripwires written on and watching the issue', async () => {
   await seed();
   await seed({ id: 'PLAT-3-1-0', sourceKey: 'PLAT-3', commentId: '1', watchKey: 'PLAT-7' });

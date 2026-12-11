@@ -1,7 +1,7 @@
 // Backend for both UI modules (issue panel + global page).
 import Resolver from '@forge/resolver';
 import { getTripwire, saveTripwire, listTripwires, listWatching, listWrittenOn } from './store';
-import { isMet, userCanSee, userHas, filterVisible } from './jira';
+import { isMet, userCanSee, userHas, filterVisible, redactComment, HIDDEN } from './jira';
 import { ARM_PERMISSIONS, parseCondition } from './mcp';
 import { fire } from './triggers';
 
@@ -31,14 +31,14 @@ async function loadForPanel(id, context) {
 /** Human confirms the detection. Fires at once if the condition is already met. */
 resolver.define('arm', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
-  if (tw.state !== 'DETECTED') return tw;
+  if (tw.state !== 'DETECTED') return redactComment(tw);
   // Arming reveals when the watched issue completes, so the user must be able to see it.
   if (tw.watchKey && !(await userCanSee(tw.watchKey))) throw new Error(`You cannot view ${tw.watchKey}`);
   if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
   const armed = { ...tw, state: 'ARMED', armedAt: Date.now(), armedBy: context.accountId };
   await saveTripwire(armed);
   if (await isMet(armed)) await fire(armed);
-  return getTripwire(tw.id);
+  return redactComment(await getTripwire(tw.id));
 });
 
 /**
@@ -48,6 +48,8 @@ resolver.define('arm', async ({ payload, context }) => {
 resolver.define('update', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
   if (tw.state !== 'DETECTED') throw new Error('Only a detected promise can be edited');
+  // Ids are guessable, so never let someone rewrite (or read back) a promise they cannot read.
+  if ((await redactComment(tw)).quote === HIDDEN) throw new Error('Tripwire not found on this issue');
   if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
   const watchKey = payload.watchKey?.trim().toUpperCase() || undefined;
   const { cond, error } = await parseCondition({ issueKey: tw.sourceKey, watchKey, version: payload.version, date: payload.date });
@@ -62,12 +64,12 @@ resolver.define('update', async ({ payload, context }) => {
 
 resolver.define('dismiss', async ({ payload, context }) => {
   const tw = await loadForPanel(payload.id, context);
-  if (!['DETECTED', 'ARMED'].includes(tw.state)) return tw;
+  if (!['DETECTED', 'ARMED'].includes(tw.state)) return redactComment(tw);
   // Dismissing or disarming discards someone's promise, so it needs the same rights as arming.
   if (!(await userHas(tw.sourceKey, ARM_PERMISSIONS))) throw new Error('You need permission to comment and create issues here');
   const dismissed = { ...tw, state: 'DISMISSED' };
   await saveTripwire(dismissed);
-  return dismissed;
+  return redactComment(dismissed);
 });
 
 export const handler = resolver.getDefinitions();
