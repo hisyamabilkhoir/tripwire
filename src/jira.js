@@ -70,6 +70,15 @@ export async function isDone(issueKey) {
   return issue.fields.status.statusCategory.key === 'done';
 }
 
+/** Id of the issue a key resolves to (Jira resolves old keys of moved issues), or null. */
+export async function issueIdOf(issueKey) {
+  try {
+    return (await jira('GET', route`/rest/api/3/issue/${issueKey}?fields=summary`)).id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Project key of an issue key, e.g. PAY for PAY-7. */
 export const projectOf = (issueKey) => issueKey.split('-')[0];
 

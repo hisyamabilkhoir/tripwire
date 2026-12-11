@@ -64,22 +64,32 @@ const newestFirst = (list) => list.sort((a, b) => b.createdAt - a.createdAt);
 // shortcut: full scan, fine for thousands of records; page the global page if it grows past that.
 export const listTripwires = async () => newestFirst(await scan(PREFIX));
 
-/** Records reached through one index, dropping index keys whose record is gone. */
-async function viaIndex(prefix) {
+/**
+ * Records reached through one index. An index key can outlive a change it missed
+ * (a crash between writes), so each record is checked against the indexed field
+ * and stale keys are removed.
+ */
+async function viaIndex(prefix, field, value) {
   const ids = await scan(prefix);
-  return (await Promise.all(ids.map(getTripwire))).filter(Boolean);
+  const records = await Promise.all(ids.map(async (id) => {
+    const tw = await getTripwire(id);
+    if (tw?.[field] === value) return tw;
+    await kvs.delete(prefix + id);
+    return null;
+  }));
+  return records.filter(Boolean);
 }
 
 /** Tripwires waiting for this issue. */
 export async function listWatching(issueKey) {
   if (!(await kvs.get(INDEXED))) return (await listTripwires()).filter((tw) => tw.watchKey === issueKey);
-  return newestFirst(await viaIndex(`${WATCH}${issueKey}:`));
+  return newestFirst(await viaIndex(`${WATCH}${issueKey}:`, 'watchKey', issueKey));
 }
 
 /** Tripwires written on this issue. */
 export async function listWrittenOn(issueKey) {
   if (!(await kvs.get(INDEXED))) return (await listTripwires()).filter((tw) => tw.sourceKey === issueKey);
-  return newestFirst(await viaIndex(`${SOURCE}${issueKey}:`));
+  return newestFirst(await viaIndex(`${SOURCE}${issueKey}:`, 'sourceKey', issueKey));
 }
 
 /** One-time backfill of index keys for records saved before indexing existed. */

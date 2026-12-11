@@ -23,6 +23,7 @@ function resetJira() {
     failCreate: false,               // POST /issue always fails
     comment: {},                     // comment id -> 'restricted' | 'deleted' (default public)
     versions: { PLAT: [] },          // project key -> [{ name, released }]
+    movedTo: {},                     // old issue key -> issue id it now resolves to
     created: [],                     // follow-up tickets
     comments: [],                    // comments posted by the app
   };
@@ -55,7 +56,7 @@ function resetJira() {
     if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/))) {
       if (as === 'user' && jira.hidden.has(m[1])) return { status: 404 };
       const security = jira.security[m[1]] ? { id: jira.security[m[1]] } : null;
-      return { body: { fields: { issuetype: { id: '10001' }, security, status: { statusCategory: { key: jira.done.has(m[1]) ? 'done' : 'new' } } } } };
+      return { body: { id: jira.movedTo[m[1]] ?? `id-${m[1]}`, fields: { issuetype: { id: '10001' }, security, status: { statusCategory: { key: jira.done.has(m[1]) ? 'done' : 'new' } } } } };
     }
     if (p === '/rest/api/3/issue/createmeta/PLAT/issuetypes') {
       return { body: { issueTypes: [{ id: '10003', subtask: true }, { id: '10004', subtask: false }] } };
@@ -203,6 +204,8 @@ test('fire: a record left in FIRING by the old code is retried', async () => {
 test('fire: version release matches v-prefixed names in the same project only', async () => {
   const same = await seed({ state: 'ARMED', watchKey: undefined, watchVersion: 'v3.0' });
   const other = await seed({ id: 'OPS-1-5-0', sourceKey: 'OPS-1', state: 'ARMED', watchKey: undefined, watchVersion: '3.0' });
+  jira.versions.PLAT = [{ name: '3.0', released: true }];
+  jira.versions.OPS = [{ name: '3.0', released: false }];
   await onVersionReleased({ version: { name: '3.0', projectId: '10000' } });
   assert.equal((await getTripwire(same.id)).state, 'FIRED');
   assert.equal((await getTripwire(other.id)).state, 'ARMED');
@@ -286,12 +289,42 @@ test('comment deleted: unarmed promises go, armed ones lose their text', async (
 // ---- issues moved or deleted ----------------------------------------------------------------
 test('moved issue: tripwires follow the new key and still fire', async () => {
   const tw = await seed({ state: 'ARMED' });
-  await onIssueUpdated({ issue: { key: 'OPS-3' }, changelog: { items: [{ field: 'Key', fromString: 'PLAT-12', toString: 'OPS-3' }] } });
+  jira.movedTo['PLAT-12'] = 'id-OPS-3';
+  await onIssueUpdated({ issue: { key: 'OPS-3', id: 'id-OPS-3' }, changelog: { items: [{ field: 'Key', fieldtype: 'jira', fieldId: 'issuekey', fromString: 'PLAT-12', toString: 'OPS-3' }] } });
   assert.equal((await getTripwire(tw.id)).watchKey, 'OPS-3');
   assert.deepEqual(await listWatching('PLAT-12'), []);
   jira.done.add('OPS-3');
   await onIssueUpdated(statusChanged('OPS-3'));
   assert.equal((await getTripwire(tw.id)).state, 'FIRED');
+});
+
+test('moved issue: a spoofed "Key" change cannot redirect someone else\'s tripwire', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  // A custom field named "Key", and a forged system-looking item on an unrelated issue.
+  for (const item of [
+    { field: 'Key', fieldtype: 'custom', fieldId: 'customfield_10050', fromString: 'PLAT-12', toString: 'EVIL-1' },
+    { field: 'Key', fieldtype: 'jira', fieldId: 'issuekey', fromString: 'PLAT-12', toString: 'EVIL-1' },
+  ]) {
+    await onIssueUpdated({ issue: { key: 'EVIL-1', id: 'id-EVIL-1' }, changelog: { items: [item] } });
+    assert.equal((await getTripwire(tw.id)).watchKey, 'PLAT-12', item.fieldtype);
+  }
+});
+
+test('index: a stale index key is ignored and removed', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  globalThis.__kvs.set('meta:index-v1', true);
+  // Simulate a missed index update: the record now watches PLAT-99, the old key stayed.
+  globalThis.__kvs.set(`tw:${tw.id}`, { ...tw, watchKey: 'PLAT-99' });
+  assert.deepEqual(await listWatching('PLAT-12'), []);
+  assert.equal(globalThis.__kvs.has(`ix:w:PLAT-12:${tw.id}`), false);
+});
+
+test('fire: a record whose condition no longer holds is not fired', async () => {
+  const tw = await seed({ state: 'ARMED', fireStartedAt: Date.now() - 20 * 60 * 1000 });
+  // The hourly retry sees a stuck attempt, but PLAT-12 was reopened meanwhile.
+  await onSchedule();
+  assert.equal((await getTripwire(tw.id)).state, 'ARMED');
+  assert.equal(jira.created.length, 0);
 });
 
 test('deleted watched issue: armed tripwire is dismissed and the owner told', async () => {

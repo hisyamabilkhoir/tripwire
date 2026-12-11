@@ -1,7 +1,7 @@
 // Product event handlers (see "trigger" in manifest.yml).
 import { toPlainText } from './detect';
 import { extractPromises } from './extract';
-import { getComment, isDone, isMet, createFollowUp, pingOwner, projectKeyById, projectOf, HIDDEN } from './jira';
+import { getComment, isDone, isMet, issueIdOf, createFollowUp, pingOwner, projectKeyById, projectOf, HIDDEN } from './jira';
 import { sameVersion, todayUtc } from './condition';
 import {
   getTripwire, saveTripwire, deleteTripwire, listTripwires, listWatching, listWrittenOn,
@@ -46,6 +46,8 @@ export async function fire(tw) {
     // Re-read under the lock: another event may have fired it meanwhile.
     let current = await getTripwire(tw.id);
     if (current?.state !== 'ARMED') return;
+    // Callers decided on a record they read before the lock; confirm the condition still holds.
+    if (!(await isMet(current))) return;
     // Marks the attempt; the hourly run retries attempts that never finished.
     current = { ...current, fireStartedAt: Date.now() };
     await saveTripwire(current);
@@ -61,8 +63,13 @@ export async function fire(tw) {
   }
 }
 
-/** Points tripwires at an issue's new key after it moved to another project. */
-async function followKeyChange(oldKey, newKey) {
+/**
+ * Points tripwires at an issue's new key after it moved to another project.
+ * Changelog text can be spoofed (a custom field may be named "Key"), so the move is
+ * only trusted when Jira resolves the old key to this very issue.
+ */
+async function followKeyChange(oldKey, newKey, issueId) {
+  if (!issueId || String(await issueIdOf(oldKey)) !== String(issueId)) return;
   for (const tw of await listWatching(oldKey)) await saveTripwire({ ...tw, watchKey: newKey });
   for (const tw of await listWrittenOn(oldKey)) await saveTripwire({ ...tw, sourceKey: newKey });
 }
@@ -74,8 +81,10 @@ async function followKeyChange(oldKey, newKey) {
 export async function onIssueUpdated(event) {
   const items = event.changelog?.items ?? [];
   const key = event.issue.key;
-  const keyChange = items.find((it) => it.field?.toLowerCase() === 'key' && it.fromString && it.fromString !== key);
-  if (keyChange) await followKeyChange(keyChange.fromString, key);
+  // The system key field only; fieldId is absent on older payloads, so fieldtype is checked too.
+  const keyChange = items.find((it) => (it.fieldId === 'issuekey' || (it.fieldtype === 'jira' && it.field === 'Key'))
+    && it.fromString && it.fromString !== key);
+  if (keyChange) await followKeyChange(keyChange.fromString, key, event.issue.id);
 
   if (!items.some((it) => it.field === 'status')) return;
   const armed = (await listWatching(key)).filter((tw) => tw.state === 'ARMED');
