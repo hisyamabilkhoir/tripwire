@@ -100,3 +100,7 @@ forge install --non-interactive --site <your-site>.atlassian.net --product jira 
 ```
 
 To use your own copy, run `forge register` first so the app gets an id in your Developer Space.
+
+## License
+
+[MIT](LICENSE)
