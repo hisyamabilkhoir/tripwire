@@ -1,7 +1,7 @@
 // Product event handlers (see "trigger" in manifest.yml).
 import { toPlainText } from './detect';
 import { extractPromises } from './extract';
-import { getComment, isDone, isMet, issueIdOf, createFollowUp, pingOwner, projectKeyById, projectOf, HIDDEN } from './jira';
+import { getComment, isDone, isMet, issueIdOf, createFollowUp, connectFollowUp, pingOwner, projectKeyById, projectOf, HIDDEN } from './jira';
 import { sameVersion, todayUtc } from './condition';
 import {
   getTripwire, saveTripwire, deleteTripwire, listTripwires, listWatching, listWrittenOn,
@@ -36,7 +36,7 @@ export async function onComment(event) {
 }
 
 /**
- * Fires one ARMED tripwire: creates the follow-up ticket, pings the owner, stores FIRED.
+ * Fires one ARMED tripwire: creates the follow-up ticket, assigns and links it, pings the owner, stores FIRED.
  * A lock makes concurrent events fire it once. The ticket key is saved as soon as the
  * ticket exists, so a retry after a crash never creates a second ticket.
  */
@@ -55,6 +55,7 @@ export async function fire(tw) {
       current = { ...current, firedIssueKey: await createFollowUp(current) };
       await saveTripwire(current);
     }
+    await connectFollowUp(current, current.firedIssueKey);
     await pingOwner(current, current.firedIssueKey);
     const { fireStartedAt, ...done } = current;
     await saveTripwire({ ...done, state: 'FIRED', firedAt: Date.now() });

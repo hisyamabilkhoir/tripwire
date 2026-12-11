@@ -10,7 +10,9 @@ async function jira(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) throw new Error(`Jira ${method} failed: ${res.status} ${await res.text()}`);
-  return res.status === 204 ? null : res.json();
+  // Some endpoints (e.g. 201 on POST /issueLink) answer with an empty body.
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /** Can the current user see this issue? asUser applies Jira's own permissions. */
@@ -184,6 +186,39 @@ export async function createFollowUp(tw) {
   } catch (err) {
     console.warn('Could not set issue security on follow-up, creating it without the quote', tw.id, err.message);
     return (await createIssue(redacted)).key;
+  }
+}
+
+/**
+ * Ties the follow-up ticket back to the promise: assigns it to the person who made
+ * the promise, adds a "Relates" issue link to the source issue, and labels it
+ * "tripwire" so teams can find every follow-up with JQL (labels = tripwire).
+ * Both steps are best effort and never throw: the ticket already exists, and an owner
+ * who cannot be assigned (no permission, deactivated) must not block the firing.
+ * Safe to repeat on a retry: assigning is idempotent and Jira ignores a duplicate link.
+ */
+export async function connectFollowUp(tw, followUpKey) {
+  try {
+    if (tw.ownerAccountId) await jira('PUT', route`/rest/api/3/issue/${followUpKey}/assignee`, { accountId: tw.ownerAccountId });
+  } catch (err) {
+    console.warn('Could not assign follow-up to the promise owner', tw.id, err.message);
+  }
+  try {
+    // shortcut: assumes the default "Relates" link type exists; look it up via /issueLinkType if sites rename it.
+    await jira('POST', route`/rest/api/3/issueLink`, {
+      type: { name: 'Relates' },
+      inwardIssue: { key: followUpKey },
+      outwardIssue: { key: tw.sourceKey },
+    });
+  } catch (err) {
+    console.warn('Could not link follow-up to its source issue', tw.id, err.message);
+  }
+  try {
+    // Added after creation, not on create: a project whose screen lacks the Labels field
+    // would otherwise reject the whole ticket.
+    await jira('PUT', route`/rest/api/3/issue/${followUpKey}`, { update: { labels: [{ add: 'tripwire' }] } });
+  } catch (err) {
+    console.warn('Could not label follow-up', tw.id, err.message);
   }
 }
 

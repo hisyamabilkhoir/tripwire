@@ -17,7 +17,7 @@ Built for [Atlassian Codegeist 2026](https://codegeist2026.devpost.com/) on Forg
 
 1. **Detect.** When someone comments on an issue, Tripwire reads the comment and looks for a conditional promise. It shows each one in the **Tripwire** issue panel as `DETECTED`, with the original sentence and the task.
 2. **Arm.** A person reviews the promise and presses **Arm**. If the detection got the condition or the task wrong, **Edit** corrects it first. Nothing is tracked without a human decision. An armed tripwire can be disarmed again.
-3. **Fire.** When the condition happens, Tripwire creates a follow-up Task in the same project. The task quotes the original promise, and Tripwire @mentions its author on the source issue.
+3. **Fire.** When the condition happens, Tripwire creates a follow-up Task in the same project. The task quotes the original promise, is assigned to the person who made it, is linked to the source issue, and carries the label `tripwire` so `labels = tripwire` finds every follow-up. Tripwire also @mentions that person on the source issue.
 
 A tripwire waits for exactly one of three conditions:
 
@@ -40,7 +40,7 @@ After version 3.0 is released, one has fired and created its follow-up ticket:
 ## Where it lives in Jira
 
 - **Issue panel**: the promises on this issue, with Arm, Edit, Dismiss and Disarm buttons.
-- **Global page** (Apps → Tripwire): every tripwire on the site with its state, condition and follow-up ticket.
+- **Global page** (Apps → Tripwire): every tripwire on the site with its state, condition and follow-up ticket, filterable by state.
 - **Rovo MCP server**: AI coding agents (for example Claude Code) can work with tripwires while they write code.
   - `tripwire-arm` records a temporary hack the moment the agent adds it.
   - `tripwire-list` lists tripwires by issue or state.
@@ -94,7 +94,7 @@ src/triggers.js       Event handlers: comment -> DETECTED, issue done / version 
 src/extract.js        Forge LLM extraction with keyword fallback
 src/detect.js         Keyword parser, ADF-to-text, LLM result validation
 src/condition.js      Condition helpers shared by backend and UI
-src/jira.js           Jira REST calls: permissions, follow-up ticket, mention comment
+src/jira.js           Jira REST calls: permissions, follow-up ticket (assign + link), mention comment
 src/store.js          Forge KVS storage for tripwire records
 src/resolver.js       UI actions: list, edit, arm, dismiss, disarm
 src/mcp.js            Rovo MCP and Rovo agent actions: arm, list, check, disarm

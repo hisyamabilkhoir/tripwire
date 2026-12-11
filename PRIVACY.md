@@ -30,8 +30,9 @@ Comments with restricted visibility (role or group) are skipped and never stored
 ## How data is used
 
 Stored data is used only to show tripwires in Jira, to fire them when their
-condition is met (creating a follow-up issue and mentioning the owner), and to
-answer the app's own MCP tools for users who connect an AI client.
+condition is met (creating a follow-up issue, assigning it to the owner, linking
+it to the source issue and mentioning the owner), and to answer the app's own
+MCP tools and Rovo agent for users who use them.
 Data is never sold, shared, or used for advertising or model training by the developer.
 
 ## Access

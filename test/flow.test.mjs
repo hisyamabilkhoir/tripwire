@@ -26,6 +26,10 @@ function resetJira() {
     movedTo: {},                     // old issue key -> issue id it now resolves to
     created: [],                     // follow-up tickets
     comments: [],                    // comments posted by the app
+    assigned: {},                    // issue key -> assignee account id
+    links: [],                       // issue links created by the app
+    labels: {},                      // issue key -> labels added after creation
+    failAssign: false,               // owner cannot be assigned (no permission, deactivated)
   };
   globalThis.__jira = async (as, method, path, body) => {
     const url = new URL(path, 'https://site.test');
@@ -53,7 +57,7 @@ function resetJira() {
       jira.comments.push({ issueKey: m[1], body: body.body });
       return { status: 201, body: {} };
     }
-    if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/))) {
+    if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/)) && method === 'GET') {
       if (as === 'user' && jira.hidden.has(m[1])) return { status: 404 };
       const security = jira.security[m[1]] ? { id: jira.security[m[1]] } : null;
       return { body: { id: jira.movedTo[m[1]] ?? `id-${m[1]}`, fields: { issuetype: { id: '10001' }, security, status: { statusCategory: { key: jira.done.has(m[1]) ? 'done' : 'new' } } } } };
@@ -63,6 +67,19 @@ function resetJira() {
     }
     if ((m = p.match(/^\/rest\/api\/3\/project\/([A-Z]+)\/versions$/))) return { body: jira.versions[m[1]] ?? [] };
     if ((m = p.match(/^\/rest\/api\/3\/project\/(\d+)$/))) return { body: { key: 'PLAT' } };
+    if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/assignee$/)) && method === 'PUT') {
+      if (jira.failAssign) return { status: 400, body: { errorMessages: ['cannot be assigned'] } };
+      jira.assigned[m[1]] = body.accountId;
+      return { status: 204 };
+    }
+    if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/)) && method === 'PUT') {
+      jira.labels[m[1]] = [...(jira.labels[m[1]] ?? []), ...body.update.labels.map((l) => l.add)];
+      return { status: 204 };
+    }
+    if (p === '/rest/api/3/issueLink' && method === 'POST') {
+      jira.links.push(body);
+      return { status: 201 }; // Jira answers with an empty body
+    }
     if (p === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://site.test' } };
     throw new Error(`Unexpected Jira call: ${as} ${method} ${path}`);
   };
@@ -144,6 +161,25 @@ test('fire: watched issue reaching Done creates one ticket and pings the owner',
   // A repeated event must not create a second ticket.
   await onIssueUpdated(statusChanged('PLAT-12'));
   assert.equal(jira.created.length, 1);
+});
+
+test('fire: the ticket is assigned to the owner, linked to the source issue and labelled', async () => {
+  await seed({ state: 'ARMED' });
+  jira.done.add('PLAT-12');
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  assert.equal(jira.assigned['PLAT-900'], 'owner-1');
+  assert.deepEqual(jira.links, [{ type: { name: 'Relates' }, inwardIssue: { key: 'PLAT-900' }, outwardIssue: { key: 'PLAT-7' } }]);
+  assert.deepEqual(jira.labels['PLAT-900'], ['tripwire']);
+});
+
+test('fire: an owner who cannot be assigned still gets the ticket and the ping', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  jira.failAssign = true;
+  jira.done.add('PLAT-12');
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  assert.equal((await getTripwire(tw.id)).state, 'FIRED');
+  assert.equal(jira.links.length, 1);
+  assert.ok(jira.comments.some((c) => c.issueKey === 'PLAT-7'));
 });
 
 test('fire: two events at the same moment create one ticket', async () => {
