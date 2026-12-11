@@ -29,6 +29,14 @@ modules:
       function: on-issue-updated
       events:
         - avi:jira:updated:issue
+    - key: tripwire-on-issue-deleted
+      function: on-issue-deleted
+      events:
+        - avi:jira:deleted:issue
+    - key: tripwire-on-comment-deleted
+      function: on-comment-deleted
+      events:
+        - avi:jira:deleted:comment
     - key: tripwire-on-version-released
       function: on-version-released
       events:
@@ -120,6 +128,10 @@ modules:
       handler: index.onComment
     - key: on-issue-updated
       handler: index.onIssueUpdated
+    - key: on-issue-deleted
+      handler: index.onIssueDeleted
+    - key: on-comment-deleted
+      handler: index.onCommentDeleted
     - key: on-version-released
       handler: index.onVersionReleased
     - key: on-schedule

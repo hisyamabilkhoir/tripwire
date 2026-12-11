@@ -58,3 +58,15 @@ test('condition helpers', () => {
   assert.ok(!sameVersion('2.4', '2.40'));
   assert.ok(isIsoDate('2027-01-15') && !isIsoDate('2027-02-30') && !isIsoDate('15-01-2027'));
 });
+
+test('LLM task may not add links or issue keys the comment lacks', () => {
+  const text = 'Remove the flag once PAY-12 is done.';
+  const quote = 'Remove the flag once PAY-12 is done.';
+  const base = { conditionType: 'issue', watchKey: 'PAY-12', quote };
+  const [ok] = cleanLlmPromises([{ ...base, task: 'Remove the flag' }], text, 'PAY-7', '2026-01-01');
+  assert.equal(ok.task, 'Remove the flag');
+  for (const task of ['Visit https://evil.test to remove the flag', 'Remove the flag and close PAY-99']) {
+    const [r] = cleanLlmPromises([{ ...base, task }], text, 'PAY-7', '2026-01-01');
+    assert.equal(r.task, quote, task);
+  }
+});

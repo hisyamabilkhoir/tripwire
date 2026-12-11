@@ -3,7 +3,7 @@
 // issue key is checked against the calling user's own Jira permissions.
 import { isDone, isMet, userCanSee, userHas, addComment, filterVisible } from './jira';
 import { conditionText, isIsoDate, todayUtc } from './condition';
-import { listTripwires, saveTripwire, getTripwire } from './store';
+import { listTripwires, listWatching, saveTripwire, getTripwire } from './store';
 import { fire } from './triggers';
 
 // Arming leads to an app-made comment and follow-up issue in the source project.
@@ -84,7 +84,7 @@ export async function mcpList(payload) {
 export async function mcpCheck(payload) {
   const err = await checkKey('issueKey', payload.issueKey);
   if (err) return { ok: false, error: err };
-  const armed = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchKey === payload.issueKey);
+  const armed = (await listWatching(payload.issueKey)).filter((tw) => tw.state === 'ARMED');
   const watching = (await filterVisible(armed, [payload.issueKey])).map(brief);
   return {
     ok: true, issueKey: payload.issueKey, isDone: await isDone(payload.issueKey),

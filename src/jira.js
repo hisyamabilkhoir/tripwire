@@ -30,8 +30,16 @@ export async function filterVisible(tripwires, known = []) {
   const visible = new Set(known);
   await Promise.all(keys.filter((k) => !visible.has(k)).map(async (k) => { if (await userCanSee(k)) visible.add(k); }));
   // Version and date conditions live in the source project, covered by the source check.
-  return tripwires.filter((tw) => visible.has(tw.sourceKey) && (!tw.watchKey || visible.has(tw.watchKey)));
+  const shown = tripwires.filter((tw) => visible.has(tw.sourceKey) && (!tw.watchKey || visible.has(tw.watchKey)));
+  // A comment restricted or deleted after detection must not keep showing its text.
+  // shortcut: one request per comment; cache per render if lists grow large.
+  return Promise.all(shown.map(async (tw) => (
+    !tw.commentId || (await userCanSeeComment(tw.sourceKey, tw.commentId)) ? tw : { ...tw, quote: HIDDEN, task: HIDDEN }
+  )));
 }
+
+/** Shown in place of a promise whose comment the viewer cannot read. */
+export const HIDDEN = '(comment deleted or restricted)';
 
 /**
  * Does the current user hold all these project permissions on the issue?
@@ -90,43 +98,100 @@ async function issueLink(key) {
 }
 
 /**
- * Creates the follow-up ticket and pings the owner on the original issue.
- * Returns the new issue key.
+ * Can the current user read this comment? Covers deleted comments and
+ * comments restricted to a role or group the user is not in.
  */
-export async function fireTripwire(tw) {
-  const project = projectOf(tw.sourceKey);
-  const description = {
-    type: 'doc', version: 1,
-    content: [
-      { type: 'paragraph', content: [{ type: 'text', text: `Tripwire fired: ${conditionText(tw)}. This promise was written on ${tw.sourceKey}:` }] },
-      { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: tw.quote }] }] },
-    ],
-  };
-  const fields = { project: { key: project }, summary: `[Tripwire] ${tw.task || tw.quote}`.slice(0, 250), description };
+export async function userCanSeeComment(issueKey, commentId) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
+  return res.ok;
+}
 
-  // Prefer a "Task"; projects without it get the source issue's own type.
-  let created;
+/** Is the promise's comment still there and visible to everyone who can see the issue? */
+async function commentStillPublic(tw) {
+  if (!tw.commentId) return true; // armed via MCP: the quote is the agent's own text
   try {
-    created = await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { name: 'Task' } } });
+    return !(await getComment(tw.sourceKey, tw.commentId)).visibility;
   } catch {
-    const src = await jira('GET', route`/rest/api/3/issue/${tw.sourceKey}?fields=issuetype`);
-    created = await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { id: src.fields.issuetype.id } } });
+    return false; // deleted
   }
+}
 
-  // The ticket exists now: a failed ping must not bubble up, or the caller would
-  // reset to ARMED and a retry would create a duplicate ticket.
-  await jira('POST', route`/rest/api/3/issue/${tw.sourceKey}/comment`, {
-    body: {
+/** A non-sub-task issue type id for the project, used when it has no "Task" type. */
+async function fallbackIssueType(project) {
+  const meta = await jira('GET', route`/rest/api/3/issue/createmeta/${project}/issuetypes`);
+  const type = (meta.issueTypes ?? meta.values ?? []).find((t) => !t.subtask);
+  if (!type) throw new Error(`No usable issue type in project ${project}`);
+  return { id: type.id };
+}
+
+/** Creates an issue, preferring the "Task" type. */
+async function createIssue(fields) {
+  try {
+    return await jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: { name: 'Task' } } });
+  } catch {
+    return jira('POST', route`/rest/api/3/issue`, { fields: { ...fields, issuetype: await fallbackIssueType(fields.project.key) } });
+  }
+}
+
+const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+
+/**
+ * Creates the follow-up ticket and returns its key.
+ *
+ * The ticket lands in the source project as the app. To avoid leaking the promise:
+ * - a source issue with an issue security level passes that level on; if the app
+ *   cannot set it, the ticket is created without the quote and task instead;
+ * - a promise whose comment was deleted or restricted since is never quoted.
+ */
+export async function createFollowUp(tw) {
+  const project = projectOf(tw.sourceKey);
+  const src = await jira('GET', route`/rest/api/3/issue/${tw.sourceKey}?fields=security`);
+  const security = src.fields?.security ? { id: src.fields.security.id } : undefined;
+
+  const redacted = {
+    project: { key: project },
+    summary: `[Tripwire] Follow-up for ${tw.sourceKey}`,
+    description: { type: 'doc', version: 1, content: [paragraph(`Tripwire fired: ${conditionText(tw)}. The promise is on ${tw.sourceKey}; open it there.`)] },
+  };
+  if (!(await commentStillPublic(tw))) return (await createIssue(redacted)).key;
+
+  const full = {
+    project: { key: project },
+    summary: `[Tripwire] ${tw.task || tw.quote}`.slice(0, 250),
+    description: {
       type: 'doc', version: 1,
-      content: [{
-        type: 'paragraph',
-        content: [
-          { type: 'mention', attrs: { id: tw.ownerAccountId } },
-          { type: 'text', text: ` Tripwire fired: ${conditionText(tw)}, so your promise is due. Follow-up: ` },
-          await issueLink(created.key),
-        ],
-      }],
+      content: [
+        paragraph(`Tripwire fired: ${conditionText(tw)}. This promise was written on ${tw.sourceKey}:`),
+        { type: 'blockquote', content: [paragraph(tw.quote)] },
+      ],
     },
-  }).catch((err) => console.warn('Tripwire ping failed', tw.id, err.message));
-  return created.key;
+  };
+  if (!security) return (await createIssue(full)).key;
+  try {
+    return (await createIssue({ ...full, security })).key;
+  } catch (err) {
+    console.warn('Could not set issue security on follow-up, creating it without the quote', tw.id, err.message);
+    return (await createIssue(redacted)).key;
+  }
+}
+
+/** @mentions the promise owner on the source issue. Never throws: the ticket already exists. */
+export async function pingOwner(tw, followUpKey, text = `Tripwire fired: ${conditionText(tw)}, so your promise is due. Follow-up: `) {
+  try {
+    await jira('POST', route`/rest/api/3/issue/${tw.sourceKey}/comment`, {
+      body: {
+        type: 'doc', version: 1,
+        content: [{
+          type: 'paragraph',
+          content: [
+            { type: 'mention', attrs: { id: tw.ownerAccountId } },
+            { type: 'text', text: ` ${text}` },
+            ...(followUpKey ? [await issueLink(followUpKey)] : []),
+          ],
+        }],
+      },
+    });
+  } catch (err) {
+    console.warn('Tripwire ping failed', tw.id, err.message);
+  }
 }

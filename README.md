@@ -65,10 +65,24 @@ To keep this cheap and safe:
 ## Security and permissions
 
 - Scopes: `read:jira-work`, `write:jira-work`, `storage:app`. No egress.
-- The panel only shows tripwires on issues the current user can see.
-- Arm and Disarm require permission to comment and create issues in the project.
-- Comments with restricted visibility (role or group) are skipped, so their text never reaches the panel.
+- The panel and global page only show tripwires whose source and watched issues the current user can see.
+- A promise whose comment the viewer cannot read (deleted, or restricted to a role or group) is shown without its text. Restricted comments are never scanned in the first place.
+- Arm, Dismiss and Disarm require permission to comment and create issues in the project.
+- The follow-up ticket keeps the source issue's issue security level. If the app cannot set it, or the comment was deleted or restricted since, the ticket is created without the promise text.
+- Deleting a comment removes its unarmed promises and the text of armed ones. Deleting a source issue removes its tripwires.
 - Data stays in Forge storage on the customer's site. See [PRIVACY.md](PRIVACY.md).
+
+## Reliability
+
+- A storage lock makes concurrent events fire a tripwire once.
+- The ticket key is saved as soon as the ticket exists. A fire attempt that crashes or times out is retried by the hourly run without creating a second ticket.
+- When a watched issue moves to another project, its tripwires follow the new key. When it is deleted, armed tripwires are dismissed and their owners are told.
+- Index keys in storage let issue events and the issue panel read only their own tripwires.
+
+## Known limitations
+
+- Forge has no event for edited comments, so a promise added by editing a comment is not detected.
+- Showing a list checks each comment's visibility with one request per comment, which is slow for very long lists.
 
 ## Project layout
 

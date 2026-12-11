@@ -64,8 +64,13 @@ export function cleanLlmPromises(raw, text, selfKey, today) {
       cond = { watchKey: p.watchKey };
     }
     if (!cond) continue;
-    // The task becomes a ticket summary: plain single-line text only.
-    out.push({ ...cond, task: p.task.replace(/\s+/g, ' ').trim().slice(0, 200), sentence: p.quote.trim().slice(0, 500) });
+    // The task becomes a ticket summary: plain single-line text only. It is the model's
+    // paraphrase, so it may not add links or issue keys the comment does not contain;
+    // if it does, the verbatim quote is used instead.
+    let task = p.task.replace(/\s+/g, ' ').trim();
+    const foreignKey = [...task.matchAll(ISSUE_KEY)].some((m) => !keysInText.has(m[1]));
+    if (/https?:\/\/|www\./i.test(task) || foreignKey) task = p.quote.replace(/\s+/g, ' ').trim();
+    out.push({ ...cond, task: task.slice(0, 200), sentence: p.quote.trim().slice(0, 500) });
   }
   return out;
 }

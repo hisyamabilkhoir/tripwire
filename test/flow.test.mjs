@@ -1,12 +1,13 @@
 // Arm / fire / disarm flow against in-memory Forge fakes.
-// Run with: node --import ./test/setup.mjs --test test/
+// Run with: npm test
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { handler } = await import('../src/resolver.js');
-const { onIssueUpdated, onVersionReleased, onSchedule } = await import('../src/triggers.js');
-const { mcpArm } = await import('../src/mcp.js');
-const { getTripwire, saveTripwire } = await import('../src/store.js');
+const { onIssueUpdated, onIssueDeleted, onCommentDeleted, onVersionReleased, onSchedule } = await import('../src/triggers.js');
+const { mcpArm, mcpCheck } = await import('../src/mcp.js');
+const { getTripwire, saveTripwire, listWatching } = await import('../src/store.js');
+const { HIDDEN } = await import('../src/jira.js');
 
 // ---- fake Jira site -------------------------------------------------------
 let jira;
@@ -15,8 +16,12 @@ function resetJira() {
   jira = {
     done: new Set(),                 // issue keys in the Done status category
     hidden: new Set(),               // issue keys the current user cannot see
+    security: {},                    // issue key -> security level id
+    canSetSecurity: true,            // app may set issue security on new issues
+    noTaskType: false,               // project has no "Task" issue type
     canArm: true,                    // user holds ADD_COMMENTS + CREATE_ISSUES
-    failCreate: false,               // POST /issue fails
+    failCreate: false,               // POST /issue always fails
+    comment: {},                     // comment id -> 'restricted' | 'deleted' (default public)
     versions: { PLAT: [] },          // project key -> [{ name, released }]
     created: [],                     // follow-up tickets
     comments: [],                    // comments posted by the app
@@ -30,10 +35,18 @@ function resetJira() {
       return { body: { permissions: perms } };
     }
     if (method === 'POST' && p === '/rest/api/3/issue') {
+      const f = body.fields;
       if (jira.failCreate) return { status: 500, body: 'boom' };
+      if (f.security && !jira.canSetSecurity) return { status: 400, body: { errors: { security: 'not allowed' } } };
+      if (jira.noTaskType && f.issuetype.name === 'Task') return { status: 400, body: { errors: { issuetype: 'invalid' } } };
       const key = `PLAT-${900 + jira.created.length}`;
-      jira.created.push({ key, fields: body.fields });
+      jira.created.push({ key, fields: f });
       return { status: 201, body: { key } };
+    }
+    if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment\/(\w+)$/))) {
+      const state = jira.comment[m[2]];
+      if (state === 'deleted' || (state === 'restricted' && as === 'user')) return { status: 404 };
+      return { body: { id: m[2], visibility: state === 'restricted' ? { type: 'role', value: 'Developers' } : undefined } };
     }
     if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment$/)) && method === 'POST') {
       jira.comments.push({ issueKey: m[1], body: body.body });
@@ -41,7 +54,11 @@ function resetJira() {
     }
     if ((m = p.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/))) {
       if (as === 'user' && jira.hidden.has(m[1])) return { status: 404 };
-      return { body: { fields: { issuetype: { id: '10001' }, status: { statusCategory: { key: jira.done.has(m[1]) ? 'done' : 'new' } } } } };
+      const security = jira.security[m[1]] ? { id: jira.security[m[1]] } : null;
+      return { body: { fields: { issuetype: { id: '10001' }, security, status: { statusCategory: { key: jira.done.has(m[1]) ? 'done' : 'new' } } } } };
+    }
+    if (p === '/rest/api/3/issue/createmeta/PLAT/issuetypes') {
+      return { body: { issueTypes: [{ id: '10003', subtask: true }, { id: '10004', subtask: false }] } };
     }
     if ((m = p.match(/^\/rest\/api\/3\/project\/([A-Z]+)\/versions$/))) return { body: jira.versions[m[1]] ?? [] };
     if ((m = p.match(/^\/rest\/api\/3\/project\/(\d+)$/))) return { body: { key: 'PLAT' } };
@@ -65,6 +82,7 @@ async function seed(fields) {
 }
 
 const statusChanged = (key) => ({ issue: { key }, changelog: { items: [{ field: 'status' }] } });
+const textOf = (doc) => JSON.stringify(doc);
 
 beforeEach(() => {
   globalThis.__kvs.clear();
@@ -86,8 +104,10 @@ test('arm: fires at once when the watched issue is already done', async () => {
   const result = await handler.arm({ payload: { id: tw.id }, context: panel('PLAT-7') });
   assert.equal(result.state, 'FIRED');
   assert.equal(result.firedIssueKey, 'PLAT-900');
+  assert.equal(result.fireStartedAt, undefined);
   assert.equal(jira.created[0].fields.summary, '[Tripwire] Remove the flag');
   assert.equal(jira.created[0].fields.project.key, 'PLAT');
+  assert.match(textOf(jira.created[0].fields.description), /Remove the flag once PLAT-12 is done/);
 });
 
 test('arm: refused without permission to comment and create issues', async () => {
@@ -125,6 +145,13 @@ test('fire: watched issue reaching Done creates one ticket and pings the owner',
   assert.equal(jira.created.length, 1);
 });
 
+test('fire: two events at the same moment create one ticket', async () => {
+  await seed({ state: 'ARMED' });
+  jira.done.add('PLAT-12');
+  await Promise.all([onIssueUpdated(statusChanged('PLAT-12')), onIssueUpdated(statusChanged('PLAT-12'))]);
+  assert.equal(jira.created.length, 1);
+});
+
 test('fire: status change to a non-done status does nothing', async () => {
   const tw = await seed({ state: 'ARMED' });
   await onIssueUpdated(statusChanged('PLAT-12'));
@@ -139,12 +166,38 @@ test('fire: DETECTED (not armed) tripwires never fire', async () => {
   assert.equal((await getTripwire(tw.id)).state, 'DETECTED');
 });
 
-test('fire: a failed ticket creation goes back to ARMED for a retry', async () => {
+test('fire: a failed ticket creation stays ARMED and the hourly run retries it', async () => {
   const tw = await seed({ state: 'ARMED' });
   jira.done.add('PLAT-12');
   jira.failCreate = true;
   await assert.rejects(onIssueUpdated(statusChanged('PLAT-12')), /Jira POST failed/);
-  assert.equal((await getTripwire(tw.id)).state, 'ARMED');
+  const failed = await getTripwire(tw.id);
+  assert.equal(failed.state, 'ARMED');
+
+  // Pretend the attempt was 20 minutes ago, then let the hourly run pick it up.
+  await saveTripwire({ ...failed, fireStartedAt: Date.now() - 20 * 60 * 1000 });
+  jira.failCreate = false;
+  await onSchedule();
+  assert.equal((await getTripwire(tw.id)).state, 'FIRED');
+  assert.equal(jira.created.length, 1);
+});
+
+test('fire: a crash after the ticket exists is retried without a second ticket', async () => {
+  const tw = await seed({ state: 'ARMED', firedIssueKey: 'PLAT-50', fireStartedAt: Date.now() - 20 * 60 * 1000 });
+  jira.done.add('PLAT-12');
+  await onSchedule();
+  const fired = await getTripwire(tw.id);
+  assert.equal(fired.state, 'FIRED');
+  assert.equal(fired.firedIssueKey, 'PLAT-50');
+  assert.equal(jira.created.length, 0);
+});
+
+test('fire: a record left in FIRING by the old code is retried', async () => {
+  const tw = await seed({ state: 'FIRING' });
+  jira.done.add('PLAT-12');
+  await onSchedule();
+  assert.equal((await getTripwire(tw.id)).state, 'FIRED');
+  assert.equal(jira.created.length, 1);
 });
 
 test('fire: version release matches v-prefixed names in the same project only', async () => {
@@ -163,6 +216,109 @@ test('fire: date tripwires fire on the scheduled run once the day has come', asy
   assert.equal((await getTripwire(later.id)).state, 'ARMED');
 });
 
+test('fire: projects without a Task type get the first non-sub-task type', async () => {
+  await seed({ state: 'ARMED' });
+  jira.done.add('PLAT-12');
+  jira.noTaskType = true;
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  assert.deepEqual(jira.created[0].fields.issuetype, { id: '10004' });
+});
+
+// ---- leaks through the follow-up ticket ---------------------------------------------
+test('fire: a secured source issue passes its security level to the ticket', async () => {
+  await seed({ state: 'ARMED' });
+  jira.done.add('PLAT-12');
+  jira.security['PLAT-7'] = '10100';
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  assert.deepEqual(jira.created[0].fields.security, { id: '10100' });
+  assert.match(textOf(jira.created[0].fields.description), /Remove the flag once/);
+});
+
+test('fire: when the security level cannot be set, the ticket leaves out the promise', async () => {
+  await seed({ state: 'ARMED' });
+  jira.done.add('PLAT-12');
+  jira.security['PLAT-7'] = '10100';
+  jira.canSetSecurity = false;
+  await onIssueUpdated(statusChanged('PLAT-12'));
+  const t = jira.created[0].fields;
+  assert.equal(t.summary, '[Tripwire] Follow-up for PLAT-7');
+  assert.doesNotMatch(textOf(t), /Remove the flag/);
+});
+
+test('fire: a comment restricted or deleted since detection is not quoted', async () => {
+  for (const state of ['restricted', 'deleted']) {
+    globalThis.__kvs.clear();
+    resetJira();
+    await seed({ state: 'ARMED' });
+    jira.done.add('PLAT-12');
+    jira.comment['100'] = state;
+    await onIssueUpdated(statusChanged('PLAT-12'));
+    assert.doesNotMatch(textOf(jira.created[0].fields), /Remove the flag/, state);
+  }
+});
+
+// ---- leaks through the UI ---------------------------------------------------------------
+test('panel: a comment the viewer cannot read shows no text', async () => {
+  await seed();
+  jira.comment['100'] = 'restricted';
+  const [tw] = await handler.listForIssue({ context: panel('PLAT-7') });
+  assert.equal(tw.quote, HIDDEN);
+  assert.equal(tw.task, HIDDEN);
+});
+
+test('panel: lists tripwires written on and watching the issue', async () => {
+  await seed();
+  await seed({ id: 'PLAT-3-1-0', sourceKey: 'PLAT-3', commentId: '1', watchKey: 'PLAT-7' });
+  await seed({ id: 'PLAT-4-1-0', sourceKey: 'PLAT-4', commentId: '2', watchKey: 'PLAT-5' });
+  const list = await handler.listForIssue({ context: panel('PLAT-7') });
+  assert.deepEqual(list.map((t) => t.id).sort(), ['PLAT-3-1-0', 'PLAT-7-100-0']);
+});
+
+test('comment deleted: unarmed promises go, armed ones lose their text', async () => {
+  const detected = await seed();
+  const armed = await seed({ id: 'PLAT-7-100-1', state: 'ARMED' });
+  await onCommentDeleted({ issue: { key: 'PLAT-7' }, comment: { id: 100 } });
+  assert.equal(await getTripwire(detected.id), undefined);
+  assert.equal((await getTripwire(armed.id)).quote, HIDDEN);
+  assert.equal((await getTripwire(armed.id)).state, 'ARMED');
+});
+
+// ---- issues moved or deleted ----------------------------------------------------------------
+test('moved issue: tripwires follow the new key and still fire', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  await onIssueUpdated({ issue: { key: 'OPS-3' }, changelog: { items: [{ field: 'Key', fromString: 'PLAT-12', toString: 'OPS-3' }] } });
+  assert.equal((await getTripwire(tw.id)).watchKey, 'OPS-3');
+  assert.deepEqual(await listWatching('PLAT-12'), []);
+  jira.done.add('OPS-3');
+  await onIssueUpdated(statusChanged('OPS-3'));
+  assert.equal((await getTripwire(tw.id)).state, 'FIRED');
+});
+
+test('deleted watched issue: armed tripwire is dismissed and the owner told', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  await onIssueDeleted({ issue: { key: 'PLAT-12' } });
+  const after = await getTripwire(tw.id);
+  assert.equal(after.state, 'DISMISSED');
+  assert.equal(after.dismissReason, 'PLAT-12 was deleted');
+  assert.match(textOf(jira.comments[0].body), /PLAT-12 was deleted/);
+});
+
+test('deleted source issue: its tripwires are removed', async () => {
+  const tw = await seed({ state: 'ARMED' });
+  await onIssueDeleted({ issue: { key: 'PLAT-7' } });
+  assert.equal(await getTripwire(tw.id), undefined);
+});
+
+// ---- storage index ---------------------------------------------------------------------------
+test('index: records saved before indexing are backfilled and found', async () => {
+  // Write a record the old way, with no index keys.
+  globalThis.__kvs.set('tw:OLD-1-1-0', { id: 'OLD-1-1-0', state: 'ARMED', sourceKey: 'OLD-1', commentId: '9', watchKey: 'OLD-2', quote: 'q', task: 't', createdAt: 1 });
+  assert.equal((await listWatching('OLD-2')).length, 1); // full-scan fallback before the backfill
+  await onSchedule();
+  assert.equal(globalThis.__kvs.get('ix:w:OLD-2:OLD-1-1-0'), 'OLD-1-1-0');
+  assert.equal((await listWatching('OLD-2')).length, 1); // now through the index
+});
+
 // ---- disarm / dismiss ---------------------------------------------------------------
 test('disarm: ARMED becomes DISMISSED and no longer fires', async () => {
   const tw = await seed({ state: 'ARMED' });
@@ -173,11 +329,13 @@ test('disarm: ARMED becomes DISMISSED and no longer fires', async () => {
   assert.equal(jira.created.length, 0);
 });
 
-test('disarm: refused without permission to comment and create issues', async () => {
-  const tw = await seed({ state: 'ARMED' });
-  jira.canArm = false;
-  await assert.rejects(handler.dismiss({ payload: { id: tw.id }, context: panel('PLAT-7') }), /permission/);
-  assert.equal((await getTripwire(tw.id)).state, 'ARMED');
+test('disarm and dismiss: refused without permission to comment and create issues', async () => {
+  for (const state of ['ARMED', 'DETECTED']) {
+    const tw = await seed({ state });
+    jira.canArm = false;
+    await assert.rejects(handler.dismiss({ payload: { id: tw.id }, context: panel('PLAT-7') }), /permission/, state);
+    assert.equal((await getTripwire(tw.id)).state, state);
+  }
 });
 
 test('dismiss: a FIRED tripwire stays FIRED', async () => {
@@ -186,13 +344,15 @@ test('dismiss: a FIRED tripwire stays FIRED', async () => {
   assert.equal(result.state, 'FIRED');
 });
 
-// ---- MCP arm ---------------------------------------------------------------------------
+// ---- MCP ---------------------------------------------------------------------------
 test('mcp arm: records an ARMED tripwire and leaves a comment on the issue', async () => {
   const res = await mcpArm({ issueKey: 'PLAT-7', watchKey: 'PLAT-12', task: 'Remove the cache' }, { principal: { accountId: 'agent-user' } });
   assert.equal(res.ok, true);
   assert.equal(res.tripwire.state, 'ARMED');
   assert.equal(res.tripwire.firesWhen, 'PLAT-12 is done');
   assert.match(jira.comments[0].body.content[0].content[0].text, /armed by an AI agent/);
+  const check = await mcpCheck({ issueKey: 'PLAT-12' });
+  assert.equal(check.armedTripwiresWatchingIt.length, 1);
 });
 
 test('mcp arm: rejects more than one condition', async () => {

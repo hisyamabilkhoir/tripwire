@@ -5,7 +5,12 @@ export const WhereConditions = { beginsWith: (prefix) => prefix };
 
 export const kvs = {
   get: async (key) => structuredClone(store.get(key)),
-  set: async (key, value) => { store.set(key, structuredClone(value)); },
+  set: async (key, value, options) => {
+    // Checked and written in one step, like the real FAIL_IF_EXISTS policy.
+    if (options?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(key)) throw Object.assign(new Error('Key exists'), { code: 'KEY_ALREADY_EXISTS' });
+    store.set(key, structuredClone(value));
+  },
+  delete: async (key) => { store.delete(key); },
   query: () => {
     let prefix = '';
     const q = {

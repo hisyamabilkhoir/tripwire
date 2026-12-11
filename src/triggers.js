@@ -1,9 +1,15 @@
 // Product event handlers (see "trigger" in manifest.yml).
 import { toPlainText } from './detect';
 import { extractPromises } from './extract';
-import { getComment, isDone, fireTripwire, projectKeyById, projectOf } from './jira';
+import { getComment, isDone, isMet, createFollowUp, pingOwner, projectKeyById, projectOf, HIDDEN } from './jira';
 import { sameVersion, todayUtc } from './condition';
-import { getTripwire, saveTripwire, listTripwires } from './store';
+import {
+  getTripwire, saveTripwire, deleteTripwire, listTripwires, listWatching, listWrittenOn,
+  ensureIndex, acquireLock, releaseLock,
+} from './store';
+
+// A fire attempt that has not finished after this long crashed or timed out.
+const STUCK_MS = 15 * 60 * 1000;
 
 /** avi:jira:commented:issue — record conditional promises as DETECTED. */
 export async function onComment(event) {
@@ -15,7 +21,6 @@ export async function onComment(event) {
   if (comment.visibility) return;
   const text = toPlainText(comment.body);
   if (text.includes('Tripwire fired')) return; // our own ping, never a promise
-
   const promises = await extractPromises(text, issueKey);
   for (const [i, p] of promises.entries()) {
     // Deterministic id: a retried event overwrites instead of duplicating.
@@ -30,31 +35,82 @@ export async function onComment(event) {
   }
 }
 
-/** Fires one ARMED tripwire and stores the outcome. */
+/**
+ * Fires one ARMED tripwire: creates the follow-up ticket, pings the owner, stores FIRED.
+ * A lock makes concurrent events fire it once. The ticket key is saved as soon as the
+ * ticket exists, so a retry after a crash never creates a second ticket.
+ */
 export async function fire(tw) {
-  // shortcut: re-read + FIRING marker narrows (not closes) the double-fire race;
-  // move to a kvs transaction if duplicates show up.
-  const current = await getTripwire(tw.id);
-  if (current?.state !== 'ARMED') return;
-  await saveTripwire({ ...current, state: 'FIRING' });
-  let firedIssueKey;
+  if (!(await acquireLock(`fire:${tw.id}`, STUCK_MS))) return;
   try {
-    firedIssueKey = await fireTripwire(tw);
-  } catch (err) {
-    await saveTripwire(current); // back to ARMED so a later event can retry
-    throw err;
+    // Re-read under the lock: another event may have fired it meanwhile.
+    let current = await getTripwire(tw.id);
+    if (current?.state !== 'ARMED') return;
+    // Marks the attempt; the hourly run retries attempts that never finished.
+    current = { ...current, fireStartedAt: Date.now() };
+    await saveTripwire(current);
+    if (!current.firedIssueKey) {
+      current = { ...current, firedIssueKey: await createFollowUp(current) };
+      await saveTripwire(current);
+    }
+    await pingOwner(current, current.firedIssueKey);
+    const { fireStartedAt, ...done } = current;
+    await saveTripwire({ ...done, state: 'FIRED', firedAt: Date.now() });
+  } finally {
+    await releaseLock(`fire:${tw.id}`);
   }
-  await saveTripwire({ ...tw, state: 'FIRED', firedAt: Date.now(), firedIssueKey });
 }
 
-/** avi:jira:updated:issue — when an issue reaches Done, fire armed tripwires watching it. */
+/** Points tripwires at an issue's new key after it moved to another project. */
+async function followKeyChange(oldKey, newKey) {
+  for (const tw of await listWatching(oldKey)) await saveTripwire({ ...tw, watchKey: newKey });
+  for (const tw of await listWrittenOn(oldKey)) await saveTripwire({ ...tw, sourceKey: newKey });
+}
+
+/**
+ * avi:jira:updated:issue — when an issue reaches Done, fire armed tripwires watching it.
+ * A moved issue gets a new key; tripwires follow it.
+ */
 export async function onIssueUpdated(event) {
-  const statusChanged = (event.changelog?.items ?? []).some((it) => it.field === 'status');
-  if (!statusChanged) return;
+  const items = event.changelog?.items ?? [];
   const key = event.issue.key;
-  const armed = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchKey === key);
+  const keyChange = items.find((it) => it.field?.toLowerCase() === 'key' && it.fromString && it.fromString !== key);
+  if (keyChange) await followKeyChange(keyChange.fromString, key);
+
+  if (!items.some((it) => it.field === 'status')) return;
+  const armed = (await listWatching(key)).filter((tw) => tw.state === 'ARMED');
   if (!armed.length || !(await isDone(key))) return;
   for (const tw of armed) await fire(tw);
+}
+
+/**
+ * avi:jira:deleted:issue — a deleted source issue takes its promises with it;
+ * promises waiting for a deleted issue can never fire, so their owners are told.
+ */
+export async function onIssueDeleted(event) {
+  const key = event.issue.key;
+  for (const tw of await listWrittenOn(key)) await deleteTripwire(tw);
+  for (const tw of await listWatching(key)) {
+    if (!['DETECTED', 'ARMED'].includes(tw.state)) continue;
+    await saveTripwire({ ...tw, state: 'DISMISSED', dismissReason: `${key} was deleted` });
+    if (tw.state === 'ARMED') {
+      await pingOwner(tw, null, `Tripwire disarmed: ${key} was deleted, so this promise can no longer fire. Re-arm it on another issue if it still applies.`);
+    }
+  }
+}
+
+/**
+ * avi:jira:deleted:comment — drop promises nobody armed yet, and remove the deleted
+ * text from armed or fired ones (they still matter, but the words are gone).
+ */
+export async function onCommentDeleted(event) {
+  const commentId = String(event.comment.id);
+  const issueKey = event.issue?.key;
+  const candidates = issueKey ? await listWrittenOn(issueKey) : await listTripwires();
+  for (const tw of candidates.filter((t) => String(t.commentId) === commentId)) {
+    if (tw.state === 'DETECTED') await deleteTripwire(tw);
+    else await saveTripwire({ ...tw, quote: HIDDEN });
+  }
 }
 
 /** avi:jira:released:version — fire armed tripwires waiting for this version in its project. */
@@ -66,10 +122,31 @@ export async function onVersionReleased(event) {
   for (const tw of armed) await fire(tw);
 }
 
-/** Hourly scheduled trigger — fire armed tripwires whose date has arrived. */
+/**
+ * Hourly scheduled trigger:
+ * - fires armed tripwires whose date has arrived;
+ * - retries fire attempts that crashed or timed out (their condition was already met);
+ * - backfills the storage index once.
+ */
 export async function onSchedule() {
+  await ensureIndex();
   const today = todayUtc();
-  const due = (await listTripwires()).filter((tw) => tw.state === 'ARMED' && tw.watchDate && tw.watchDate <= today);
+  const now = Date.now();
+  const all = await listTripwires();
+  // Records from before the lock existed may still say FIRING: treat them as stuck attempts.
+  for (const tw of all.filter((t) => t.state === 'FIRING')) {
+    Object.assign(tw, { state: 'ARMED', fireStartedAt: tw.fireStartedAt ?? 0 });
+    await saveTripwire(tw);
+  }
+  const retry = all.filter((tw) => tw.state === 'ARMED' && (
+    (tw.watchDate && tw.watchDate <= today) || (tw.fireStartedAt !== undefined && now - tw.fireStartedAt > STUCK_MS)
+  ));
   // One failure must not block the rest; the next run retries it.
-  for (const tw of due) await fire(tw).catch((err) => console.warn('Date tripwire failed', tw.id, err.message));
+  for (const tw of retry) {
+    try {
+      if (await isMet(tw)) await fire(tw);
+    } catch (err) {
+      console.warn('Scheduled fire failed', tw.id, err.message);
+    }
+  }
 }
