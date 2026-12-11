@@ -41,9 +41,17 @@ using Jira's own permissions.
 
 ## Retention and deletion
 
-Data remains in Forge storage while the app is installed. Uninstalling Tripwire
-from a site removes the app's stored data according to Atlassian's Forge data
-retention policy.
+Data remains in Forge storage while the app is installed, with these exceptions:
+
+- When a comment is deleted, promises from it that nobody armed are deleted, and
+  armed or fired promises from it lose their stored sentence.
+- When an issue is deleted, every tripwire written on it is deleted.
+- Promises from a comment that was deleted or later restricted are shown without
+  their text to anyone who cannot read the comment, and are not quoted in
+  follow-up tickets.
+
+Uninstalling Tripwire from a site removes the app's stored data according to
+Atlassian's Forge data retention policy.
 
 ## Contact
 
