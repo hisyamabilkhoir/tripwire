@@ -44,6 +44,10 @@ After version 3.0 is released, one has fired and created its follow-up ticket:
 
 ![Issue panel with one armed and one fired tripwire](docs/screenshots/fired.png)
 
+The follow-up ticket quotes the promise, is assigned to its author, links back to the source issue and carries the `tripwire` label:
+
+![Follow-up ticket assigned to the promise author, linked to the source issue and labelled tripwire](docs/screenshots/follow-up.png)
+
 ## Where it lives in Jira
 
 - **Issue panel**: the promises on this issue, with Arm, Edit, Dismiss and Disarm buttons.
@@ -62,6 +66,10 @@ The global page, filterable by state:
 The Tripwire Rovo agent answering "What fires when PLAT-33538 is done?":
 
 <img src="docs/screenshots/rovo-agent.png" alt="Tripwire Rovo agent listing the armed tripwire that fires when PLAT-33538 is done" width="399">
+
+Asked to disarm a promise, the agent shows a confirmation card first, then leaves a comment on the issue:
+
+![Rovo confirmation card, the disarm result and the comment Tripwire leaves on the issue](docs/screenshots/rovo-disarm.png)
 
 Claude Code arming a tripwire through the Rovo MCP server:
 
