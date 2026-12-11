@@ -35,6 +35,10 @@ Two promises detected in one comment, waiting for a person to arm them:
 
 ![Issue panel with two detected promises](docs/screenshots/detected.png)
 
+If the detection got the condition or the task wrong, Edit corrects it before arming:
+
+<img src="docs/screenshots/edit.png" alt="Edit form for a detected promise: condition type, issue key and follow-up task" width="428">
+
 After version 3.0 is released, one has fired and created its follow-up ticket:
 
 ![Issue panel with one armed and one fired tripwire](docs/screenshots/fired.png)
@@ -50,7 +54,13 @@ After version 3.0 is released, one has fired and created its follow-up ticket:
   - `tripwire-disarm` cancels a tripwire once the hack is gone, and says so in a comment on the issue.
 - **Rovo agent** "Tripwire": ask Rovo in Jira "what fires when I finish this issue?" or "which promises are still armed?". It uses the same four actions.
 
-![Global page listing all tripwires on the site](docs/screenshots/global-page.png)
+The global page, filterable by state:
+
+![Global page listing all tripwires on the site with a state filter](docs/screenshots/global-page.png)
+
+The Tripwire Rovo agent answering "What fires when PLAT-33538 is done?":
+
+<img src="docs/screenshots/rovo-agent.png" alt="Tripwire Rovo agent listing the armed tripwire that fires when PLAT-33538 is done" width="399">
 
 Claude Code arming a tripwire through the Rovo MCP server:
 
