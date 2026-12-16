@@ -85,7 +85,8 @@ To keep this cheap and safe:
 
 - A keyword pre-check skips the LLM for ordinary comments.
 - Every LLM result must be grounded in the comment. The quote must appear verbatim and the issue key or version must occur in the text. A date must lie between today and five years ahead. Anything else is dropped, so a prompt injection or hallucination cannot invent a tripwire.
-- If the LLM call fails, a deterministic keyword parser takes over.
+- Each site gets at most 300 LLM calls per day (UTC).
+- If the LLM call fails or the daily limit is reached, a deterministic keyword parser takes over. It only finds promises that wait for another issue, not for a version or a date.
 
 ## Security and permissions
 

@@ -8,6 +8,7 @@ const { onIssueUpdated, onIssueDeleted, onCommentDeleted, onVersionReleased, onS
 const { mcpArm, mcpCheck, mcpDisarm } = await import('../src/mcp.js');
 const { getTripwire, saveTripwire, listWatching } = await import('../src/store.js');
 const { HIDDEN } = await import('../src/jira.js');
+const { extractPromises, LLM_CALLS_PER_DAY } = await import('../src/extract.js');
 
 // ---- fake Jira site -------------------------------------------------------
 let jira;
@@ -545,4 +546,24 @@ test('mcp disarm: hidden or unknown ids look the same, fired ones are refused', 
   await saveTripwire({ ...tw, state: 'ARMED' });
   assert.match((await mcpDisarm({ id: tw.id }, {})).error, /permission/);
   assert.equal((await getTripwire(tw.id)).state, 'ARMED');
+});
+
+test('llm limit: after the daily limit the keyword parser takes over, and the next day starts fresh', async (t) => {
+  let calls = 0;
+  globalThis.__llm = async () => { calls += 1; return { choices: [] }; };
+  t.after(() => { delete globalThis.__llm; });
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-10T12:00:00Z') });
+  const text = 'Remove the flag once PLAT-2 is done.';
+
+  await extractPromises('Looks good to me.', 'PLAT-1'); // never reaches the LLM, so it is not counted
+  for (let i = 0; i < LLM_CALLS_PER_DAY; i += 1) await extractPromises(text, 'PLAT-1');
+  assert.equal(calls, LLM_CALLS_PER_DAY);
+
+  const overLimit = await extractPromises(text, 'PLAT-1');
+  assert.equal(calls, LLM_CALLS_PER_DAY);
+  assert.deepEqual(overLimit, [{ watchKey: 'PLAT-2', sentence: text }]);
+
+  t.mock.timers.setTime(new Date('2027-01-11T00:00:00Z').getTime());
+  await extractPromises(text, 'PLAT-1');
+  assert.equal(calls, LLM_CALLS_PER_DAY + 1);
 });

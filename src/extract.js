@@ -4,8 +4,11 @@
 import { chat } from '@forge/llm';
 import { detectPromises, cleanLlmPromises, ISSUE_KEY } from './detect';
 import { todayUtc } from './condition';
+import { takeLlmCall } from './store';
 
 const MODEL = 'claude-haiku-5-5';
+// Forge bills every LLM call to the app developer, so each site gets a daily limit (UTC day).
+export const LLM_CALLS_PER_DAY = 300;
 
 const TOOL = {
   type: 'function',
@@ -53,6 +56,10 @@ export async function extractPromises(text, selfKey) {
   if (!otherKeys.length && !HINT.test(text)) return [];
   const today = todayUtc();
   try {
+    if (!(await takeLlmCall(today, LLM_CALLS_PER_DAY))) {
+      console.warn('Daily LLM limit reached, using keyword parser');
+      return detectPromises(text, selfKey);
+    }
     const res = await chat({
       model: MODEL,
       max_completion_tokens: 400,

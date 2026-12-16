@@ -125,3 +125,13 @@ export async function acquireLock(name, staleMs = 10 * 60 * 1000) {
 }
 
 export const releaseLock = (name) => kvs.delete(`lock:${name}`);
+
+/** Counts one LLM call for this site and day. Returns false once the day's limit is used up. */
+// shortcut: simultaneous comments can be counted as one; move to a transaction if the limit must be exact.
+export async function takeLlmCall(day, limit) {
+  const usage = await kvs.get('llm:usage');
+  const count = usage?.day === day ? usage.count : 0;
+  if (count >= limit) return false;
+  await kvs.set('llm:usage', { day, count: count + 1 });
+  return true;
+}
