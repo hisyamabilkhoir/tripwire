@@ -70,3 +70,20 @@ test('LLM task may not add links or issue keys the comment lacks', () => {
     assert.equal(r.task, quote, task);
   }
 });
+
+test('keeps the issue key of a smart link (Jira turns typed keys into inlineCard nodes)', () => {
+  const comment = (url) => ({ type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'I’ll remove it once ' },
+    { type: 'inlineCard', attrs: { url } },
+    { type: 'text', text: ' is done. ' },
+  ] }] });
+  const site = 'https://example.atlassian.net';
+  for (const path of ['/browse/KAN-2', '/browse/KAN-2?focusedCommentId=1', '/jira/software/projects/KAN/boards/2?selectedIssue=KAN-2']) {
+    const text = toPlainText(comment(site + path));
+    assert.equal(text, 'I’ll remove it once KAN-2 is done. \n');
+    assert.equal(detectPromises(text, 'KAN-1')[0].watchKey, 'KAN-2');
+  }
+  // Other links carry no issue key, even when their URL looks like one.
+  assert.equal(toPlainText(comment('https://example.com/docs/UTF-8')), 'I’ll remove it once  is done. \n');
+  assert.equal(toPlainText({ type: 'inlineCard', attrs: { data: {} } }), '');
+});

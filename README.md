@@ -52,7 +52,7 @@ The follow-up ticket quotes the promise, is assigned to its author, links back t
 
 ## Where it lives in Jira
 
-- **Issue panel**: the promises on this issue, with Arm, Edit, Dismiss and Disarm buttons.
+- **Issue panel**: the promises on this issue, with Arm, Edit, Dismiss and Disarm buttons. If the panel is not visible on an issue yet, click the apps icon below the issue title and choose **Tripwire**.
 - **Global page** (Apps → Tripwire): every tripwire on the site with its state, condition and follow-up ticket, filterable by state.
 - **Rovo MCP server**: AI coding agents (for example Claude Code) can work with tripwires while they write code.
   - `tripwire-arm` records a temporary hack the moment the agent adds it.

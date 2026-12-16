@@ -7,6 +7,7 @@
 import { normVersion, isIsoDate } from './condition.js';
 
 export const ISSUE_KEY = /\b([A-Z][A-Z0-9]+-\d+)\b/g;
+const LINKED_KEY = /(?:\/browse\/|[?&]selectedIssue=)([A-Z][A-Z0-9]+-\d+)/;
 const CONDITION = /\b(kalau|kalo|jika|bila|setelah|sesudah|begitu|sampai|nunggu|menunggu|once|when|after|if|until)\b/i;
 const FINISHED = /\b(done|selesai|beres|kelar|rampung|resolved|closed|merged|released|shipped|rilis|live|lands?)\b/i;
 
@@ -19,6 +20,8 @@ export function toPlainText(body) {
   const walk = (node) => {
     if (node.type === 'text') parts.push(node.text);
     if (node.type === 'mention') parts.push(node.attrs?.text ?? '');
+    // Jira's editor turns a typed issue key into a smart link that only holds the URL.
+    if (node.type === 'inlineCard') parts.push(node.attrs?.url?.match(LINKED_KEY)?.[1] ?? '');
     (node.content ?? []).forEach(walk);
     if (['paragraph', 'listItem', 'heading'].includes(node.type)) parts.push('\n');
   };
